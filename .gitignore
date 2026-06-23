@@ -1,0 +1,7 @@
+/out/
+/grouper
+*.log
+__pycache__/
+*.pyc
+.env
+.superpowers/
