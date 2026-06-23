@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: controversy-grouping
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          initContainers:
+            - name: embed-and-graph
+              image: REGISTRY/controversy-grouping-go:latest
+              args: ["-stage=all"]
+              envFrom:
+                - secretRef:
+                    name: controversy-grouping-env
+          containers:
+            - name: cluster
+              image: REGISTRY/controversy-grouping-py:latest
+              envFrom:
+                - secretRef:
+                    name: controversy-grouping-env
