@@ -58,10 +58,15 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 					atomic.AddInt64(&failed, int64(len(batch)))
 					continue
 				}
-				if err := insertBatch(ctx, q, batch, vectors); err != nil {
+				inserted, err := insertBatch(ctx, q, batch, vectors)
+				if err != nil {
 					return err
 				}
-				atomic.AddInt64(&embedded, int64(len(batch)))
+				atomic.AddInt64(&embedded, int64(inserted))
+				if missing := len(batch) - inserted; missing > 0 {
+					log.Printf("batch had %d row(s) with missing vectors (skipped)", missing)
+					atomic.AddInt64(&failed, int64(missing))
+				}
 			}
 			return nil
 		})
@@ -109,7 +114,7 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 	return nil
 }
 
-func insertBatch(ctx context.Context, q *gen.Queries, batch []record, vectors [][]float32) error {
+func insertBatch(ctx context.Context, q *gen.Queries, batch []record, vectors [][]float32) (int, error) {
 	params := make([]gen.InsertEmbeddingParams, 0, len(batch))
 	for i, r := range batch {
 		if i >= len(vectors) || vectors[i] == nil {
@@ -123,7 +128,7 @@ func insertBatch(ctx context.Context, q *gen.Queries, batch []record, vectors []
 		})
 	}
 	if len(params) == 0 {
-		return nil
+		return 0, nil
 	}
 	br := q.InsertEmbedding(ctx, params)
 	defer br.Close()
@@ -133,7 +138,7 @@ func insertBatch(ctx context.Context, q *gen.Queries, batch []record, vectors []
 			firstErr = err
 		}
 	})
-	return firstErr
+	return len(params), firstErr
 }
 
 func buildInput(title, body string, maxTokens int) string {
