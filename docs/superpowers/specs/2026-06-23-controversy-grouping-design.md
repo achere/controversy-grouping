@@ -274,3 +274,37 @@ and the embedded `schema.sql` applied at startup.
 - Incremental embedding (schema is ready for it via `content_hash`, but every run
   re-embeds in full).
 - Cross-run `cluster_id` stability / reconciliation.
+
+## 14. Known limitation — per-group ANN recall vs. latency at scale
+
+A scale-validation run (100k synthetic controversies in 5 groups, 20k planted
+duplicate clusters of 5 identical rows) confirmed the pipeline is **functionally
+correct and recall is achievable** — at `HNSW_EF_SEARCH=400` it recovered exactly
+20,000 clusters with **0 split** (perfect recall), 200k edges, 0 cross-group edges.
+
+But the Stage-2 graph build showed a steep recall/latency tradeoff, because a
+**single HNSW index is shared across all business groups** and queried with a
+`bg_rmpm_id` filter under relaxed-order iterative scan (most scanned candidates
+are filtered out):
+
+| `HNSW_EF_SEARCH` | graph build (100k) | split clusters (lower = better recall) |
+|---|---|---|
+| 100 (default) | ~74 s | 9 |
+| 200 | ~124 s | 1 |
+| 400 | ~1865 s (31 min) | 0 |
+
+Implications and notes:
+- Full recall currently requires a high `ef_search`, ~25× slower. Extrapolated to
+  1M rows on CPU-only, the graph stage would likely run many hours — tight for a
+  daily job. **The default `HNSW_EF_SEARCH=100` favors speed over recall; raise it
+  for recall, at a latency cost.**
+- The embed-stage timing observed in the test (~167 s/100k) is a **fake-server
+  artifact** (pure-Python vector generation), not representative of the real
+  embedding API. The graph-stage timing is representative (real pgvector/HNSW).
+
+**Recommended future fix (deferred for this POC):** partition
+`controversy_embeddings` by `bg_rmpm_id` with a **per-partition HNSW index**, so
+within-group k-NN search hits only its own partition with no cross-group filtering
+— expected to restore both speed and recall, and it mirrors the "group only within
+`bg_rmpm_id`" rule. Decision for this POC: **ship as-is with this limitation
+documented.**
