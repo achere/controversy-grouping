@@ -32,6 +32,8 @@ def main():
 
         for bg in bgs:
             groups += 1
+            # NOTE: controversies with no embedding row (Stage-1 failures) are not
+            # vertices here and will keep cluster_id NULL — a known POC limitation.
             vids = [r[0] for r in conn.execute(
                 "SELECT controversy_id FROM controversy_embeddings WHERE bg_rmpm_id = %s",
                 (bg,)).fetchall()]
@@ -60,9 +62,10 @@ def main():
                     next_cluster_id += 1
                 rows.append((vids[vi], comm_to_cluster[comm], run_id))
 
-            conn.cursor().executemany(
-                "INSERT INTO controversy_clusters (controversy_id, cluster_id, run_id) "
-                "VALUES (%s, %s, %s)", rows)
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO controversy_clusters (controversy_id, cluster_id, run_id) "
+                    "VALUES (%s, %s, %s)", rows)
 
         # Atomic swap into the source table.
         conn.execute(
