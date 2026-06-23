@@ -63,8 +63,8 @@ controversy-grouping/
   python/cluster.py              # stage 3: Leiden + write cluster_id
   python/requirements.txt
   scripts/fake_embed_server.py   # DEV-ONLY deterministic embeddings
-  deploy/Dockerfile.go
-  deploy/Dockerfile.python
+  deploy/go.Dockerfile
+  deploy/python.Dockerfile
   deploy/cronjob.yaml
 ```
 
@@ -1264,8 +1264,8 @@ git commit -m "test: add scale-validation seed (~100k synthetic vectors)"
 ### Task 7: Containerization and Kubernetes CronJob
 
 **Files:**
-- Create: `deploy/Dockerfile.go`
-- Create: `deploy/Dockerfile.python`
+- Create: `deploy/go.Dockerfile`
+- Create: `deploy/python.Dockerfile`
 - Create: `deploy/cronjob.yaml`
 
 **Interfaces:**
@@ -1274,7 +1274,7 @@ git commit -m "test: add scale-validation seed (~100k synthetic vectors)"
 
 - [ ] **Step 1: Write the Go image**
 
-Create `deploy/Dockerfile.go`:
+Create `deploy/go.Dockerfile`:
 
 ```dockerfile
 FROM golang:1.26 AS build
@@ -1291,7 +1291,7 @@ ENTRYPOINT ["/grouper"]
 
 - [ ] **Step 2: Write the Python image**
 
-Create `deploy/Dockerfile.python`:
+Create `deploy/python.Dockerfile`:
 
 ```dockerfile
 FROM python:3.12-slim
@@ -1338,8 +1338,8 @@ spec:
 - [ ] **Step 4: Build both images and validate the CronJob**
 
 ```bash
-podman build -f deploy/Dockerfile.go -t controversy-grouping-go:latest .
-podman build -f deploy/Dockerfile.python -t controversy-grouping-py:latest .
+podman build -f deploy/go.Dockerfile -t controversy-grouping-go:latest .
+podman build -f deploy/python.Dockerfile -t controversy-grouping-py:latest .
 kubectl apply --dry-run=client -f deploy/cronjob.yaml
 ```
 
