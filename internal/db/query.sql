@@ -33,3 +33,6 @@ LIMIT $3;
 INSERT INTO controversy_edges (src_id, dst_id, bg_rmpm_id, weight)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (src_id, dst_id) DO NOTHING;
+
+-- name: CountEdges :one
+SELECT count(*) FROM controversy_edges;

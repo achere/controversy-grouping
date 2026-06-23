@@ -3,7 +3,6 @@ package graph
 import (
 	"context"
 	"log"
-	"sync/atomic"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
@@ -24,18 +23,16 @@ func RunGraph(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error
 	}
 
 	work := make(chan gen.ListEmbeddingNodesRow)
-	var edgeCount int64
+	parentCtx := ctx
 
 	g, ctx := errgroup.WithContext(ctx)
 
 	for i := 0; i < cfg.EmbedConcurrency; i++ {
 		g.Go(func() error {
 			for n := range work {
-				c, err := processNode(ctx, q, cfg, n)
-				if err != nil {
+				if err := processNode(ctx, q, cfg, n); err != nil {
 					return err
 				}
-				atomic.AddInt64(&edgeCount, int64(c))
 			}
 			return nil
 		})
@@ -56,19 +53,22 @@ func RunGraph(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error
 	if err := g.Wait(); err != nil {
 		return err
 	}
-	log.Printf("graph done: %d edges written", edgeCount)
+	total, err := q.CountEdges(parentCtx)
+	if err != nil {
+		return err
+	}
+	log.Printf("graph done: %d edges written", total)
 	return nil
 }
 
-func processNode(ctx context.Context, q *gen.Queries, cfg *config.Config, n gen.ListEmbeddingNodesRow) (int, error) {
-	// NOTE: sqlc may type Limit as int32 or int64; switch the cast if the build complains.
+func processNode(ctx context.Context, q *gen.Queries, cfg *config.Config, n gen.ListEmbeddingNodesRow) error {
 	neighbors, err := q.NearestNeighbors(ctx, gen.NearestNeighborsParams{
 		ControversyID: n.ControversyID,
 		BgRmpmID:      n.BgRmpmID,
 		Limit:         int32(cfg.KNNK),
 	})
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	var params []gen.InsertEdgeParams
@@ -89,7 +89,7 @@ func processNode(ctx context.Context, q *gen.Queries, cfg *config.Config, n gen.
 		})
 	}
 	if len(params) == 0 {
-		return 0, nil
+		return nil
 	}
 
 	br := q.InsertEdge(ctx, params)
@@ -101,7 +101,7 @@ func processNode(ctx context.Context, q *gen.Queries, cfg *config.Config, n gen.
 		}
 	})
 	if firstErr != nil {
-		return 0, firstErr
+		return firstErr
 	}
-	return len(params), nil
+	return nil
 }

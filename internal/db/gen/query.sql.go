@@ -9,6 +9,17 @@ import (
 	"context"
 )
 
+const countEdges = `-- name: CountEdges :one
+SELECT count(*) FROM controversy_edges
+`
+
+func (q *Queries) CountEdges(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countEdges)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const listControversiesAfter = `-- name: ListControversiesAfter :many
 SELECT id, bg_rmpm_id, title, body
 FROM controversies
