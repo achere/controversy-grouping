@@ -67,6 +67,11 @@ def main():
                     "INSERT INTO controversy_clusters (controversy_id, cluster_id, run_id) "
                     "VALUES (%s, %s, %s)", rows)
 
+        # Reset all cluster_ids to NULL before the swap so that rows absent from
+        # this run (e.g. embedding failures) end up NULL rather than keeping a
+        # stale id from a previous run that could collide with a fresh cluster.
+        conn.execute("UPDATE controversies SET cluster_id = NULL")
+
         # Atomic swap into the source table.
         conn.execute(
             "UPDATE controversies c SET cluster_id = cc.cluster_id "
