@@ -1,5 +1,5 @@
 /out/
-/grouper
+/ingest/ingest
 *.log
 __pycache__/
 *.pyc
