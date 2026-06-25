@@ -1,0 +1,12 @@
+[project]
+name = "controversy-cluster"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "psycopg[binary]",
+    "python-igraph",
+    "leidenalg",
+]
+
+[tool.uv]
+package = false
