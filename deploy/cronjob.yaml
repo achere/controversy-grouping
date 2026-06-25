@@ -12,15 +12,15 @@ spec:
         spec:
           restartPolicy: Never
           initContainers:
-            - name: embed-and-graph
-              image: REGISTRY/controversy-grouping-go:latest
+            - name: ingest
+              image: REGISTRY/controversy-grouping-ingest:latest
               args: ["-stage=all"]
               envFrom:
                 - secretRef:
                     name: controversy-grouping-env
           containers:
             - name: cluster
-              image: REGISTRY/controversy-grouping-py:latest
+              image: REGISTRY/controversy-grouping-cluster:latest
               envFrom:
                 - secretRef:
                     name: controversy-grouping-env

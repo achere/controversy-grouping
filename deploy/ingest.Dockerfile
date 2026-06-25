@@ -3,8 +3,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /out/grouper ./cmd/grouper
+RUN CGO_ENABLED=0 go build -o /out/ingest ./cmd/ingest
 
 FROM gcr.io/distroless/static-debian12
-COPY --from=build /out/grouper /grouper
-ENTRYPOINT ["/grouper"]
+COPY --from=build /out/ingest /ingest
+ENTRYPOINT ["/ingest"]
