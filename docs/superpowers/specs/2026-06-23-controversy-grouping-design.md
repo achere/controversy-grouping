@@ -1,5 +1,7 @@
 # Controversy Grouping — POC Design
 
+> **Update (2026-06-25):** the repo was restructured — the Go module now lives in `ingest/` (binary `ingest`, was `grouper`) and the Python component in `cluster/` with a native `uv.lock` (was `python/requirements.txt`). Paths/commands below reflect the original layout; see `docs/superpowers/specs/2026-06-25-uv-and-functional-layout-design.md`.
+
 **Date:** 2026-06-23
 **Status:** Approved (POC)
 

@@ -1,5 +1,7 @@
 # Controversy Grouping Implementation Plan
 
+> **Update (2026-06-25):** the repo was restructured — the Go module now lives in `ingest/` (binary `ingest`, was `grouper`) and the Python component in `cluster/` with a native `uv.lock` (was `python/requirements.txt`). Paths/commands below reflect the original layout; see `docs/superpowers/specs/2026-06-25-uv-and-functional-layout-design.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A once-daily CPU-only pipeline that embeds ~1M `controversies`, builds a within-business-group k-NN similarity graph in Postgres/pgvector, runs Leiden community detection, and writes a fresh `cluster_id` onto each controversy.
@@ -46,26 +48,20 @@ export EMBED_API_KEY='dummy'
 
 ```
 controversy-grouping/
-  go.mod, go.sum
-  .gitignore
-  sqlc.yaml                      # sqlc config
-  docker-compose.yml             # local pgvector
-  cmd/grouper/main.go            # entrypoint: -stage=all|schema|embed|graph
-  internal/config/config.go      # env config (all tunables)
-  internal/db/schema.sql         # DDL (sqlc input + go:embed runtime apply)
-  internal/db/query.sql          # sqlc named queries
-  internal/db/dev_seed.sql       # DEV-ONLY sample controversies
-  internal/db/db.go              # pool bootstrap + AfterConnect + ApplySchema
-  internal/db/gen/               # sqlc-GENERATED (committed)
-  internal/embed/client.go       # OpenAI-compatible embedding HTTP client
-  internal/embed/runner.go       # stage 1: read -> embed -> insert
-  internal/graph/knn.go          # stage 2: per-row kNN -> edges
-  python/cluster.py              # stage 3: Leiden + write cluster_id
-  python/requirements.txt
+  ingest/                        # Go module (module path "controversy-grouping")
+    go.mod, go.sum
+    sqlc.yaml
+    cmd/ingest/main.go           # entrypoint: -stage=all|schema|embed|graph (binary `ingest`)
+    internal/config/config.go
+    internal/db/{schema.sql,query.sql,dev_seed.sql,db.go,gen/}
+    internal/embed/{client.go,runner.go}
+    internal/graph/knn.go
+  cluster/                       # Python (uv project)
+    pyproject.toml, uv.lock      # native uv lock (replaces requirements.txt)
+    cluster.py                   # stage 3: Leiden + write cluster_id
   scripts/fake_embed_server.py   # DEV-ONLY deterministic embeddings
-  deploy/go.Dockerfile
-  deploy/python.Dockerfile
-  deploy/cronjob.yaml
+  deploy/{ingest.Dockerfile, cluster.Dockerfile, cronjob.yaml}
+  docker-compose.yml, .python-version
 ```
 
 ---
