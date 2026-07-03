@@ -23,14 +23,13 @@ func RunGraph(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error
 	}
 
 	work := make(chan gen.ListEmbeddingNodesRow)
-	parentCtx := ctx
 
-	g, ctx := errgroup.WithContext(ctx)
+	g, gCtx := errgroup.WithContext(ctx)
 
 	for i := 0; i < cfg.EmbedConcurrency; i++ {
 		g.Go(func() error {
 			for n := range work {
-				if err := processNode(ctx, q, cfg, n); err != nil {
+				if err := processNode(gCtx, q, cfg, n); err != nil {
 					return err
 				}
 			}
@@ -43,8 +42,8 @@ func RunGraph(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error
 		for _, n := range nodes {
 			select {
 			case work <- n:
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-gCtx.Done():
+				return gCtx.Err()
 			}
 		}
 		return nil
@@ -53,7 +52,7 @@ func RunGraph(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error
 	if err := g.Wait(); err != nil {
 		return err
 	}
-	total, err := q.CountEdges(parentCtx)
+	total, err := q.CountEdges(ctx)
 	if err != nil {
 		return err
 	}

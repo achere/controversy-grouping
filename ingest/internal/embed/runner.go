@@ -40,10 +40,9 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 	batches := make(chan []record)
 	var embedded, failed int64
 
-	// Keep parentCtx alive for post-Wait operations (CreateEmbeddingIndex).
-	// errgroup cancels its derived context once g.Wait() returns.
-	parentCtx := ctx
-	g, ctx := errgroup.WithContext(ctx)
+	// errgroup cancels its derived context (gCtx) once g.Wait() returns, so the
+	// goroutines use gCtx while post-Wait work (CreateEmbeddingIndex) uses ctx.
+	g, gCtx := errgroup.WithContext(ctx)
 
 	for i := 0; i < cfg.EmbedConcurrency; i++ {
 		g.Go(func() error {
@@ -52,13 +51,13 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 				for j, r := range batch {
 					inputs[j] = r.input
 				}
-				vectors, err := client.Embed(ctx, inputs)
+				vectors, err := client.Embed(gCtx, inputs)
 				if err != nil {
 					log.Printf("batch embed failed (%d rows skipped): %v", len(batch), err)
 					atomic.AddInt64(&failed, int64(len(batch)))
 					continue
 				}
-				inserted, err := insertBatch(ctx, q, batch, vectors)
+				inserted, err := insertBatch(gCtx, q, batch, vectors)
 				if err != nil {
 					return err
 				}
@@ -77,7 +76,7 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 		var cursor int64
 		for {
 			// Limit is int32 in generated code (sqlc v1.31.1).
-			rows, err := q.ListControversiesAfter(ctx, gen.ListControversiesAfterParams{
+			rows, err := q.ListControversiesAfter(gCtx, gen.ListControversiesAfterParams{
 				ID:    cursor,
 				Limit: int32(cfg.EmbedBatchSize),
 			})
@@ -96,8 +95,8 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 			}
 			select {
 			case batches <- batch:
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-gCtx.Done():
+				return gCtx.Err()
 			}
 		}
 	})
@@ -105,9 +104,9 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 	if err := g.Wait(); err != nil {
 		return err
 	}
-	// Rebuild the HNSW index now that all vectors are loaded.
-	// Use parentCtx: the errgroup context is canceled after g.Wait() returns.
-	if err := db.CreateEmbeddingIndex(parentCtx, pool); err != nil {
+	// Rebuild the HNSW index now that all vectors are loaded. Use ctx (not gCtx):
+	// the errgroup context is canceled after g.Wait() returns.
+	if err := db.CreateEmbeddingIndex(ctx, pool); err != nil {
 		return err
 	}
 	log.Printf("embedding done: %d embedded, %d skipped", embedded, failed)
