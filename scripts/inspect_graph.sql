@@ -36,10 +36,8 @@ ORDER BY 1 DESC;
 -- survival AMONG STORED EDGES, not what lies below the current threshold. To explore
 -- below it, re-run `ingest -stage=graph` with a lower SIM_THRESHOLD.
 SELECT t.threshold,
-       count(*) FILTER (WHERE e.weight >= t.threshold) AS edges_kept
-FROM (VALUES (0.6::real), (0.7), (0.8), (0.9)) AS t(threshold)
-CROSS JOIN controversy_edges e
-GROUP BY t.threshold
+       (SELECT count(*) FROM controversy_edges WHERE weight >= t.threshold) AS edges_kept
+FROM (VALUES (0.6::real), (0.7::real), (0.8::real), (0.9::real)) AS t(threshold)
 ORDER BY t.threshold;
 
 -- [4] SPOT-CHECK ONE CONTROVERSY (set :focus_id at the top).
@@ -69,6 +67,7 @@ LIMIT :topn;
 
 -- [6] PER-GROUP SUMMARY — nodes vs edges per business group.
 -- Surfaces isolated groups (edges = 0) vs dense ones.
+-- (Groups with no edges show edges = 0 and NULL avg_weight/max_weight.)
 SELECT emb.bg_rmpm_id,
        emb.nodes,
        coalesce(edg.edges, 0) AS edges,
