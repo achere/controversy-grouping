@@ -34,14 +34,22 @@ The distance compute is unchanged — Σ(group_size²) either way — so the win
 round-trip/planning overhead, which dominates on the many tiny groups that make
 up production (98.7% of groups ≤100 rows).
 
-**Where it does not win — and why that is fine.** Phase A pins each group to a
-single backend (one statement). A workload of a *few enormous* groups therefore
-loses the intra-group parallelism Phase B got from spreading a group's rows
-across the worker pool. That is exactly the shape of the *old* 5×20k
-`scale_seed` — Phase A's worst case. Production is the opposite (many small
-groups keep all workers busy), so this caveat does not apply to real data. It
-does mean the validation seed must be production-shaped, or the perf claim never
-shows up (see §7).
+**Where it does not win — and why that is fine.** The distance compute is
+*identical* to Phase B (Σ(group_size²) either way), so the entire delta is
+round-trip/planning overhead (favors A) **minus** intra-group parallelism
+(favors B). Phase A pins each group to a single backend, so on a *few enormous*
+groups it loses the parallelism Phase B got from spreading one group's rows
+across the pool — e.g. the seed's 3k group is ~9M comparisons run
+single-threaded under A versus ~20-way under B. Phase A wins big on the ~21k
+tiny groups (near-pure overhead) and legitimately loses on the ~10 big ones; the
+net favors A because the tiny groups dominate. Two consequences the plan honors:
+
+- **Dispatch largest-first** (`ListGroups` orders by descending group size) so the
+  big groups overlap the tiny-group flood instead of tailing it with an idle pool.
+  Their serial time is a floor A cannot escape — largest-first just hides it.
+- **The reliable win is the tiny-group round-trip collapse**, and it only appears
+  on production-shaped data. The old 5×20k `scale_seed` was Phase A's *worst* case;
+  the validation seed must be production-shaped or the win never shows (see §7).
 
 ## 3. Design — per-group `INSERT … SELECT`
 
@@ -50,7 +58,10 @@ shows up (see §7).
 
 ```sql
 -- name: ListGroups :many
-SELECT DISTINCT bg_rmpm_id FROM controversy_embeddings;
+-- Largest-first so the few big groups (serial under Phase A) overlap the
+-- flood of tiny groups instead of tailing the run with an idle worker pool.
+SELECT bg_rmpm_id FROM controversy_embeddings
+GROUP BY bg_rmpm_id ORDER BY count(*) DESC;
 
 -- name: BuildGroupEdges :exec
 INSERT INTO controversy_edges (src_id, dst_id, bg_rmpm_id, weight)
@@ -65,12 +76,13 @@ CROSS JOIN LATERAL (
     SELECT ce.controversy_id,
            (1.0 - (ce.embedding <=> m.embedding))::real AS weight
     FROM controversy_embeddings ce
-    WHERE ce.bg_rmpm_id = $1 AND ce.controversy_id <> m.controversy_id
+    WHERE ce.bg_rmpm_id = $1
+      AND ce.controversy_id <> m.controversy_id
+      AND (ce.embedding <=> m.embedding) <= $3   -- max distance = 1 - SIM_THRESHOLD
     ORDER BY ce.embedding <=> m.embedding
-    LIMIT $2                       -- KNN_K safety cap
+    LIMIT $2                                      -- KNN_K safety cap
 ) nb
 WHERE m.bg_rmpm_id = $1
-  AND nb.weight >= $3              -- SIM_THRESHOLD
 ORDER BY LEAST(m.controversy_id, nb.controversy_id),
          GREATEST(m.controversy_id, nb.controversy_id),
          nb.weight DESC
@@ -88,11 +100,14 @@ Every decision locked down:
   survivor). Correctness does **not** depend on bit-identical float weights, nor
   on `ON CONFLICT DO NOTHING`'s murky intra-statement behavior — that clause stays
   only as a cheap cross-run guard.
-- **Threshold placement commutes.** A distance cutoff and a top-k-by-distance are
-  both distance-prefixes, so filtering after the LIMIT (as shown) is identical to
-  Phase B's "top-k then drop sim<threshold." Type note: `weight` is `REAL`, so the
-  Go call passes `float32(cfg.SimThreshold)`; the exact generated signature is
-  settled at `sqlc generate` time in the plan.
+- **Threshold as a distance cutoff inside the LATERAL.** A distance cutoff and a
+  top-k-by-distance are both distance-prefixes, so filtering to
+  `dist ≤ 1 − SIM_THRESHOLD` *before* the LIMIT is identical to Phase B's "top-k
+  then drop sim<threshold" (proof: when ≥k rows pass the threshold the top-k are
+  all within it; when <k pass, both forms return exactly those). Passing the
+  cutoff as `1.0 − cfg.SimThreshold` keeps types clean — `<=>` returns `float8`,
+  so sqlc infers a `float64` param matching `SimThreshold`, no cast at the call
+  site — and it trims rows entering the `DISTINCT ON`.
 - **Reference subquery collapses** to `m.embedding` in the LATERAL correlation —
   one fewer scan per member than Phase B's twin `(SELECT embedding … WHERE
   controversy_id = $1)` lookups.
@@ -175,15 +190,19 @@ mid-band, a handful >1k, none huge).
 
 ## 8. Validation — three-part gate (manual; POC no-tests decision, original §13)
 
-1. **Correctness** — `ingest/internal/db/dev_seed.sql` smoke, then the full
-   pipeline on the new seed must reproduce the closed-form: **53,700 clusters,
-   537,000 edges, 0 split, 0 cross-group edges.**
-2. **Equivalence** — run Phase B (current `main`) and Phase A on the same seed;
-   results identical. Both must also equal the closed-form, so a shared bug
-   cannot hide behind B==A.
-3. **Performance** — measured wall-clock of Stage 2 (graph build) under Phase A
-   **<** Phase B on this seed. This is the claim the design makes; the plan
-   measures it rather than asserting it.
+1. **Correctness (the anchor).** `ingest/internal/db/dev_seed.sql` smoke, then the
+   full pipeline on the new seed must reproduce the closed-form: **53,700 clusters,
+   537,000 edges, 0 split, 0 cross-group edges.** The seed is fully planted, so the
+   closed-form is stronger than any B-vs-A diff — it is the pass/fail gate.
+2. **Baseline confirmation.** Run Phase B (current `main`) on the new seed **once**
+   to confirm the closed-form is achievable on this shape; record its Stage-2
+   wall-clock. This is a one-time check, not a recurring B-vs-A diff.
+3. **Performance (descriptive, not pass/fail).** Report Stage-2 wall-clock under
+   Phase A beside the Phase B baseline. Expect A meaningfully lower — the win is
+   the tiny-group round-trip collapse. On a local unix-socket DB the margin may be
+   modest and the big groups (where B's parallelism wins) eat into it; a thin
+   margin is **not** a Phase A failure. The design measures this, it does not
+   assert a threshold.
 
 ## 9. Doc updates
 
