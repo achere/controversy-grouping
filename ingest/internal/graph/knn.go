@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"log"
+	"sort"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
@@ -90,6 +91,18 @@ func processNode(ctx context.Context, q *gen.Queries, cfg *config.Config, n gen.
 	if len(params) == 0 {
 		return nil
 	}
+
+	// Insert edges in a deterministic global key order so concurrent workers
+	// acquire edge-row locks in the same order. Each undirected edge is inserted
+	// by both endpoints' workers; without a consistent order, two overlapping
+	// batches can form a lock cycle (deadlock). Exact search's slower queries
+	// widened the overlap window that the old HNSW index's fast queries hid.
+	sort.Slice(params, func(i, j int) bool {
+		if params[i].SrcID != params[j].SrcID {
+			return params[i].SrcID < params[j].SrcID
+		}
+		return params[i].DstID < params[j].DstID
+	})
 
 	br := q.InsertEdge(ctx, params)
 	defer br.Close()
