@@ -17,7 +17,7 @@ var schemaSQL string
 
 // NewPool bootstraps the pgvector extension on a throwaway connection (so the
 // vector type OID exists), then builds a pool whose connections each register
-// the pgvector codec and set the HNSW search GUCs.
+// the pgvector codec.
 func NewPool(ctx context.Context, cfg *config.Config) (*pgxpool.Pool, error) {
 	bootConn, err := pgx.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {

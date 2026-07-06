@@ -35,8 +35,8 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 	batches := make(chan []record)
 	var embedded, failed int64
 
-	// errgroup cancels its derived context (gCtx) once g.Wait() returns, so the
-	// goroutines use gCtx while post-Wait work uses ctx.
+	// The worker goroutines and the producer below run under the errgroup's
+	// derived context (gCtx), which is canceled once g.Wait() returns.
 	g, gCtx := errgroup.WithContext(ctx)
 
 	for i := 0; i < cfg.EmbedConcurrency; i++ {
