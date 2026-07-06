@@ -120,6 +120,10 @@ single transaction so consumers never observe a half-updated state.
 
 ## 5. Stage 2 — k-NN similarity graph (Go, via pgvector)
 
+> **Superseded (2026-07-06):** Stage 2 no longer uses HNSW/ANN or `ef_search`;
+> it does exact within-group k-NN. See
+> `docs/superpowers/specs/2026-07-06-exact-within-group-knn-design.md`.
+
 This is the step that avoids the O(n²) problem.
 
 - For each controversy, query its **top-k nearest neighbors filtered to the same
@@ -234,7 +238,6 @@ Defaults below are POC starting points.
 |-----|---------|---------|
 | `KNN_K` | `25` | top neighbors per row |
 | `SIM_THRESHOLD` | `0.6` | minimum cosine similarity to keep an edge |
-| `HNSW_EF_SEARCH` | `100` | pgvector search breadth |
 
 ### Clustering (Stage 3, Python)
 | var | default | meaning |
@@ -295,18 +298,20 @@ are filtered out):
 | 200 | ~124 s | 1 |
 | 400 | ~1865 s (31 min) | 0 |
 
-Implications and notes:
+Implications and notes (historical — the finding that motivated the fix; see
+**Resolved** below, which dropped HNSW/`ef_search` entirely):
 - Full recall currently requires a high `ef_search`, ~25× slower. Extrapolated to
   1M rows on CPU-only, the graph stage would likely run many hours — tight for a
   daily job. **The default `HNSW_EF_SEARCH=100` favors speed over recall; raise it
-  for recall, at a latency cost.**
+  for recall, at a latency cost.** *(Obsolete — the HNSW index is now removed.)*
 - The embed-stage timing observed in the test (~167 s/100k) is a **fake-server
   artifact** (pure-Python vector generation), not representative of the real
   embedding API. The graph-stage timing is representative (real pgvector/HNSW).
 
-**Recommended future fix (deferred for this POC):** partition
-`controversy_embeddings` by `bg_rmpm_id` with a **per-partition HNSW index**, so
-within-group k-NN search hits only its own partition with no cross-group filtering
-— expected to restore both speed and recall, and it mirrors the "group only within
-`bg_rmpm_id`" rule. Decision for this POC: **ship as-is with this limitation
-documented.**
+**Resolved (2026-07-06).** Production is ~207k rows across ~23,919 groups, the
+largest under ~10k — not the 1M-with-huge-groups case this section assumed. At
+that distribution ANN buys nothing and risks under-returning edges, so Stage 2
+now does **exact within-group k-NN** (the HNSW index is dropped entirely). The
+scale seed reproduces the gold result — 20,000 clusters, 0 split, 0 cross-group
+edges — deterministically. See
+`docs/superpowers/specs/2026-07-06-exact-within-group-knn-design.md`.

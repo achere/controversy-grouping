@@ -125,13 +125,13 @@ The embed+graph stage is working when:
 - **Missing obvious duplicates** (a pair you know should link isn't in [4]):
   the threshold may be too high, or `KNN_K` too small (a node's true match fell
   outside its top-K) — lower `SIM_THRESHOLD` / raise `KNN_K` and re-run the
-  graph stage. (See the recall caveat in the main design spec for the
-  shared-index/`ef_search` interaction at scale.)
+  graph stage. (Stage 2 is exact within-group k-NN, so a missing duplicate is a
+  threshold/`KNN_K` issue, not ANN recall.)
 - **`cross_group_edges > 0` or dim mismatches** ([7]): that's a code/config bug,
   not tuning — fix the pipeline.
 
 Config knobs live as env vars for the `ingest` binary (`SIM_THRESHOLD`,
-`KNN_K`, `EMBED_DIMENSIONS`, `HNSW_EF_SEARCH`, …); see
+`KNN_K`, `EMBED_DIMENSIONS`, …); see
 `docs/superpowers/specs/2026-06-23-controversy-grouping-design.md` §11.
 
 Design rationale for these queries:
