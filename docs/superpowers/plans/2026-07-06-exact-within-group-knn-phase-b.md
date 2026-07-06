@@ -21,7 +21,7 @@
 
 ### Task 1: Delete the HNSW / approximate-search machinery
 
-Removes the ANN index and everything that maintained or tuned it. The `NearestNeighbors` query, `knn.go`, the worker loop, `KNN_K`, `SIM_THRESHOLD`, and the symmetrize/dedup logic are **left untouched** — only the execution plan changes, because the index is gone.
+Removes the ANN index and everything that maintained or tuned it. The `NearestNeighbors` query, `knn.go`, the worker loop, `KNN_K`, `SIM_THRESHOLD`, and the symmetrize/dedup logic are **left untouched in this task** — only the execution plan changes, because the index is gone. (Validation later exposed a latent deadlock in `knn.go`'s concurrent edge insert; **Task 1b** adds a small deterministic-ordering fix.)
 
 **Files:**
 - Modify: `ingest/internal/db/schema.sql:20-22`
@@ -168,6 +168,58 @@ the ef_search/iterative_scan GUCs.
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
 ```
+
+---
+
+### Task 1b: Deterministic edge-insert order to prevent deadlocks
+
+**Added mid-execution (Task 2 validation finding).** Each undirected edge is inserted by *both* endpoints' workers (union-symmetrization, deduped by `ON CONFLICT`). HNSW's ~1ms queries kept the concurrent-insert windows too narrow to collide; exact search's slower queries (~150ms on large groups) widen them, so two workers inserting the same edge keys in different orders form a lock cycle → `ERROR: deadlock detected (SQLSTATE 40P01)`, reproducible at the default `EMBED_CONCURRENCY=20`. Fix: insert each batch in a deterministic global `(src_id, dst_id)` order so all workers acquire edge-row locks in the same order — a cycle becomes impossible.
+
+**Files:**
+- Modify: `ingest/internal/graph/knn.go` (add `sort` import; sort `params` before `InsertEdge`)
+
+**Interfaces:**
+- Consumes: Task 1's code.
+- Produces: no signature changes — behavior only (deadlock-free concurrent insert).
+
+- [ ] **Step 1: Sort the edge batch by (SrcID, DstID) before insert**
+
+In `ingest/internal/graph/knn.go`, add `"sort"` to the import block. In `processNode`, insert the sort immediately after the `if len(params) == 0 { return nil }` guard and immediately before `br := q.InsertEdge(ctx, params)`:
+
+```go
+	// Insert edges in a deterministic global key order so concurrent workers
+	// acquire edge-row locks in the same order. Each undirected edge is inserted
+	// by both endpoints' workers; without a consistent order, two overlapping
+	// batches can form a lock cycle (deadlock). Exact search's slower queries
+	// widened the overlap window that the old HNSW index's fast queries hid.
+	sort.Slice(params, func(i, j int) bool {
+		if params[i].SrcID != params[j].SrcID {
+			return params[i].SrcID < params[j].SrcID
+		}
+		return params[i].DstID < params[j].DstID
+	})
+```
+
+- [ ] **Step 2: Build and vet**
+
+Run: `cd ingest && go build ./... && go vet ./...`
+Expected: both succeed with no output.
+
+- [ ] **Step 3: Commit**
+
+```bash
+git add ingest/internal/graph/knn.go
+git commit -m "fix: deterministic edge-insert order to prevent deadlock
+
+Each undirected edge is inserted by both endpoints' workers; exact search's
+slower queries widened the concurrent-insert window enough that overlapping
+batches deadlocked at default concurrency. Sorting each batch by (src_id,
+dst_id) gives all workers a consistent lock-acquisition order.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
+```
+
+Behavioral proof (no deadlock at C=20 + the gold result) is Task 2's re-run.
 
 ---
 

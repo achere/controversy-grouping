@@ -94,9 +94,16 @@ Changes:
 | `ingest/internal/db/db.go:55-69` + `ingest/internal/embed/runner.go:32-35,107-111` | remove `DropEmbeddingIndex` / `CreateEmbeddingIndex` and their calls (Stage 1 no longer builds an index). |
 | `ingest/internal/config/config.go:21,37` | retire `HNSWEFSearch` / `HNSW_EF_SEARCH`. |
 
-**Untouched:** `NearestNeighbors`, `knn.go`, the per-node worker loop, `KNN_K`,
+**Untouched:** `NearestNeighbors`, the per-node worker loop, `KNN_K`,
 `SIM_THRESHOLD`, and the symmetrize/dedup-to-`src<dst` logic. The query text does
 not change — only its execution plan, because the index is gone.
+
+**One `knn.go` fix (found during validation):** exact search's slower queries
+exposed a latent deadlock — each undirected edge is inserted by both endpoints'
+workers, and at default concurrency overlapping batches inserted in different
+orders form a lock cycle. `processNode` now sorts each edge batch by
+`(src_id, dst_id)` before insert, giving all workers a consistent lock-acquisition
+order (deadlock-free). No signature change.
 
 Cost of B relative to A: keeps **one query per controversy (~207k round trips)**;
 each re-scans its group and re-runs the reference-embedding subquery. Raw distance
