@@ -13,7 +13,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"controversy-grouping/internal/config"
-	"controversy-grouping/internal/db"
 	"controversy-grouping/internal/db/gen"
 )
 
@@ -29,10 +28,6 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 	if err := q.TruncateEmbeddings(ctx); err != nil {
 		return err
 	}
-	// Drop the HNSW index for the bulk load; rebuild it (in parallel) afterward.
-	if err := db.DropEmbeddingIndex(ctx, pool); err != nil {
-		return err
-	}
 
 	client := NewClient(cfg.EmbedAPIBaseURL, cfg.EmbedAPIKey, cfg.EmbedModel,
 		cfg.EmbedDimensions, cfg.EmbedMaxRetries)
@@ -41,7 +36,7 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 	var embedded, failed int64
 
 	// errgroup cancels its derived context (gCtx) once g.Wait() returns, so the
-	// goroutines use gCtx while post-Wait work (CreateEmbeddingIndex) uses ctx.
+	// goroutines use gCtx while post-Wait work uses ctx.
 	g, gCtx := errgroup.WithContext(ctx)
 
 	for i := 0; i < cfg.EmbedConcurrency; i++ {
@@ -102,11 +97,6 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 	})
 
 	if err := g.Wait(); err != nil {
-		return err
-	}
-	// Rebuild the HNSW index now that all vectors are loaded. Use ctx (not gCtx):
-	// the errgroup context is canceled after g.Wait() returns.
-	if err := db.CreateEmbeddingIndex(ctx, pool); err != nil {
 		return err
 	}
 	log.Printf("embedding done: %d embedded, %d skipped", embedded, failed)

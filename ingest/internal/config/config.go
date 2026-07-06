@@ -16,9 +16,8 @@ type Config struct {
 	EmbedConcurrency int
 	EmbedMaxTokens   int
 	EmbedMaxRetries  int
-	KNNK             int
-	SimThreshold     float64
-	HNSWEFSearch     int
+	KNNK         int
+	SimThreshold float64
 }
 
 func Load() (*Config, error) {
@@ -31,10 +30,9 @@ func Load() (*Config, error) {
 		EmbedBatchSize:   getenvInt("EMBED_BATCH_SIZE", 200),
 		EmbedConcurrency: getenvInt("EMBED_CONCURRENCY", 20),
 		EmbedMaxTokens:   getenvInt("EMBED_MAX_TOKENS", 8191),
-		EmbedMaxRetries:  getenvInt("EMBED_MAX_RETRIES", 5),
-		KNNK:             getenvInt("KNN_K", 25),
-		SimThreshold:     getenvFloat("SIM_THRESHOLD", 0.6),
-		HNSWEFSearch:     getenvInt("HNSW_EF_SEARCH", 100),
+		EmbedMaxRetries: getenvInt("EMBED_MAX_RETRIES", 5),
+		KNNK:            getenvInt("KNN_K", 25),
+		SimThreshold:    getenvFloat("SIM_THRESHOLD", 0.6),
 	}
 	if c.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")

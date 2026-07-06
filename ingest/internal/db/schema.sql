@@ -18,8 +18,11 @@ CREATE TABLE IF NOT EXISTS controversy_embeddings (
     updated_at     timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_embeddings_bg ON controversy_embeddings (bg_rmpm_id);
-CREATE INDEX IF NOT EXISTS idx_embeddings_hnsw
-    ON controversy_embeddings USING hnsw (embedding vector_cosine_ops);
+-- No ANN index: Stage 2 does exact within-group k-NN
+-- (docs/superpowers/specs/2026-07-06-exact-within-group-knn-design.md).
+-- DROP so existing databases shed the old HNSW index on the next run; the
+-- idx_embeddings_bg btree above now selects each group's rows for exact search.
+DROP INDEX IF EXISTS idx_embeddings_hnsw;
 
 CREATE TABLE IF NOT EXISTS controversy_edges (
     src_id     BIGINT NOT NULL,
