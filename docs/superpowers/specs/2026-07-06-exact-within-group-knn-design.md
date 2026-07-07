@@ -112,6 +112,10 @@ minutes) that is immaterial for a once-daily job.
 
 ## 6. Phase A — per-group set-based (planned follow-up)
 
+> **Implemented (2026-07-06).** Superseded by
+> `2026-07-06-phase-a-per-group-set-based-knn-design.md`, which is the
+> authoritative design. This section is the original sketch.
+
 Consolidate the graph build so each group is computed once:
 
 - Add `ListGroups` — `SELECT DISTINCT bg_rmpm_id FROM controversy_embeddings`
@@ -131,12 +135,10 @@ Phase A gets its own writing-plans cycle after Phase B lands and is validated.
 
 - **`ingest/internal/db/dev_seed.sql`** — functional smoke: edges and clusters
   still produced correctly end to end.
-- **`scripts/scale_seed.sql`** (100k / 5 groups × 20k; 20k planted 5-row duplicate
-  clusters) — the pass/fail check. Exact search must reproduce the §14 gold
-  result — **20,000 clusters, 0 split, 0 cross-group edges** — deterministically
-  and fast, at *any* configuration. Note this seed's 20k-row groups are a stress
-  test *above* production's ~10k maximum, so passing it also demonstrates exact
-  search scales beyond current production.
+- **`scripts/scale_seed.sql`** (production-shaped: ~268.5k rows / 21,010 groups —
+  20,000 groups ≤100 rows, 1,000 groups of 150, 10 groups 1.5k–3k; all planted as
+  5-row duplicate clusters) — the pass/fail check. The pipeline must reproduce the
+  closed-form **53,700 clusters, 537,000 edges, 0 split, 0 cross-group edges**.
 
 ## 8. Configuration & doc updates
 
