@@ -18,20 +18,39 @@ LIMIT $2;
 INSERT INTO controversy_embeddings (controversy_id, bg_rmpm_id, embedding, content_hash)
 VALUES ($1, $2, $3, $4);
 
--- name: ListEmbeddingNodes :many
-SELECT controversy_id, bg_rmpm_id FROM controversy_embeddings;
+-- name: ListGroups :many
+-- Largest-first so the few big groups (serial under per-group edge building)
+-- overlap the flood of tiny groups instead of tailing the run with an idle pool.
+SELECT bg_rmpm_id FROM controversy_embeddings
+GROUP BY bg_rmpm_id ORDER BY count(*) DESC;
 
--- name: NearestNeighbors :many
-SELECT ce.controversy_id,
-       (ce.embedding <=> (SELECT embedding FROM controversy_embeddings ref WHERE ref.controversy_id = $1))::float8 AS distance
-FROM controversy_embeddings ce
-WHERE ce.bg_rmpm_id = $2 AND ce.controversy_id <> $1
-ORDER BY ce.embedding <=> (SELECT embedding FROM controversy_embeddings ref WHERE ref.controversy_id = $1)
-LIMIT $3;
-
--- name: InsertEdge :batchexec
+-- name: BuildGroupEdges :exec
+-- Exact within-group k-NN, symmetrized and inserted server-side. LATERAL runs
+-- top-k for every member; DISTINCT ON collapses the u->v / v->u pair. Threshold
+-- is a distance cutoff (max_distance = 1 - SIM_THRESHOLD) applied before LIMIT,
+-- which is identical to "top-k then filter" (both are distance-prefixes).
 INSERT INTO controversy_edges (src_id, dst_id, bg_rmpm_id, weight)
-VALUES ($1, $2, $3, $4)
+SELECT DISTINCT ON (LEAST(m.controversy_id, nb.controversy_id),
+                    GREATEST(m.controversy_id, nb.controversy_id))
+       LEAST(m.controversy_id, nb.controversy_id),
+       GREATEST(m.controversy_id, nb.controversy_id),
+       sqlc.arg(bg_rmpm_id),
+       nb.weight
+FROM controversy_embeddings m
+CROSS JOIN LATERAL (
+    SELECT ce.controversy_id,
+           (1.0 - (ce.embedding <=> m.embedding))::real AS weight
+    FROM controversy_embeddings ce
+    WHERE ce.bg_rmpm_id = sqlc.arg(bg_rmpm_id)
+      AND ce.controversy_id <> m.controversy_id
+      AND (ce.embedding <=> m.embedding) <= sqlc.arg(max_distance)::float8
+    ORDER BY ce.embedding <=> m.embedding
+    LIMIT sqlc.arg(k)
+) nb
+WHERE m.bg_rmpm_id = sqlc.arg(bg_rmpm_id)
+ORDER BY LEAST(m.controversy_id, nb.controversy_id),
+         GREATEST(m.controversy_id, nb.controversy_id),
+         nb.weight DESC
 ON CONFLICT (src_id, dst_id) DO NOTHING;
 
 -- name: CountEdges :one

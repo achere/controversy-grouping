@@ -9,6 +9,47 @@ import (
 	"context"
 )
 
+const buildGroupEdges = `-- name: BuildGroupEdges :exec
+INSERT INTO controversy_edges (src_id, dst_id, bg_rmpm_id, weight)
+SELECT DISTINCT ON (LEAST(m.controversy_id, nb.controversy_id),
+                    GREATEST(m.controversy_id, nb.controversy_id))
+       LEAST(m.controversy_id, nb.controversy_id),
+       GREATEST(m.controversy_id, nb.controversy_id),
+       $1,
+       nb.weight
+FROM controversy_embeddings m
+CROSS JOIN LATERAL (
+    SELECT ce.controversy_id,
+           (1.0 - (ce.embedding <=> m.embedding))::real AS weight
+    FROM controversy_embeddings ce
+    WHERE ce.bg_rmpm_id = $1
+      AND ce.controversy_id <> m.controversy_id
+      AND (ce.embedding <=> m.embedding) <= $2::float8
+    ORDER BY ce.embedding <=> m.embedding
+    LIMIT $3
+) nb
+WHERE m.bg_rmpm_id = $1
+ORDER BY LEAST(m.controversy_id, nb.controversy_id),
+         GREATEST(m.controversy_id, nb.controversy_id),
+         nb.weight DESC
+ON CONFLICT (src_id, dst_id) DO NOTHING
+`
+
+type BuildGroupEdgesParams struct {
+	BgRmpmID    int64
+	MaxDistance float64
+	K           int32
+}
+
+// Exact within-group k-NN, symmetrized and inserted server-side. LATERAL runs
+// top-k for every member; DISTINCT ON collapses the u->v / v->u pair. Threshold
+// is a distance cutoff (max_distance = 1 - SIM_THRESHOLD) applied before LIMIT,
+// which is identical to "top-k then filter" (both are distance-prefixes).
+func (q *Queries) BuildGroupEdges(ctx context.Context, arg BuildGroupEdgesParams) error {
+	_, err := q.db.Exec(ctx, buildGroupEdges, arg.BgRmpmID, arg.MaxDistance, arg.K)
+	return err
+}
+
 const countEdges = `-- name: CountEdges :one
 SELECT count(*) FROM controversy_edges
 `
@@ -65,68 +106,26 @@ func (q *Queries) ListControversiesAfter(ctx context.Context, arg ListControvers
 	return items, nil
 }
 
-const listEmbeddingNodes = `-- name: ListEmbeddingNodes :many
-SELECT controversy_id, bg_rmpm_id FROM controversy_embeddings
+const listGroups = `-- name: ListGroups :many
+SELECT bg_rmpm_id FROM controversy_embeddings
+GROUP BY bg_rmpm_id ORDER BY count(*) DESC
 `
 
-type ListEmbeddingNodesRow struct {
-	ControversyID int64
-	BgRmpmID      int64
-}
-
-func (q *Queries) ListEmbeddingNodes(ctx context.Context) ([]ListEmbeddingNodesRow, error) {
-	rows, err := q.db.Query(ctx, listEmbeddingNodes)
+// Largest-first so the few big groups (serial under per-group edge building)
+// overlap the flood of tiny groups instead of tailing the run with an idle pool.
+func (q *Queries) ListGroups(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listGroups)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListEmbeddingNodesRow
+	var items []int64
 	for rows.Next() {
-		var i ListEmbeddingNodesRow
-		if err := rows.Scan(&i.ControversyID, &i.BgRmpmID); err != nil {
+		var bg_rmpm_id int64
+		if err := rows.Scan(&bg_rmpm_id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const nearestNeighbors = `-- name: NearestNeighbors :many
-SELECT ce.controversy_id,
-       (ce.embedding <=> (SELECT embedding FROM controversy_embeddings ref WHERE ref.controversy_id = $1))::float8 AS distance
-FROM controversy_embeddings ce
-WHERE ce.bg_rmpm_id = $2 AND ce.controversy_id <> $1
-ORDER BY ce.embedding <=> (SELECT embedding FROM controversy_embeddings ref WHERE ref.controversy_id = $1)
-LIMIT $3
-`
-
-type NearestNeighborsParams struct {
-	ControversyID int64
-	BgRmpmID      int64
-	Limit         int32
-}
-
-type NearestNeighborsRow struct {
-	ControversyID int64
-	Distance      float64
-}
-
-func (q *Queries) NearestNeighbors(ctx context.Context, arg NearestNeighborsParams) ([]NearestNeighborsRow, error) {
-	rows, err := q.db.Query(ctx, nearestNeighbors, arg.ControversyID, arg.BgRmpmID, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []NearestNeighborsRow
-	for rows.Next() {
-		var i NearestNeighborsRow
-		if err := rows.Scan(&i.ControversyID, &i.Distance); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
+		items = append(items, bg_rmpm_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

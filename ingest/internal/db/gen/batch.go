@@ -17,61 +17,6 @@ var (
 	ErrBatchAlreadyClosed = errors.New("batch already closed")
 )
 
-const insertEdge = `-- name: InsertEdge :batchexec
-INSERT INTO controversy_edges (src_id, dst_id, bg_rmpm_id, weight)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (src_id, dst_id) DO NOTHING
-`
-
-type InsertEdgeBatchResults struct {
-	br     pgx.BatchResults
-	tot    int
-	closed bool
-}
-
-type InsertEdgeParams struct {
-	SrcID    int64
-	DstID    int64
-	BgRmpmID int64
-	Weight   float32
-}
-
-func (q *Queries) InsertEdge(ctx context.Context, arg []InsertEdgeParams) *InsertEdgeBatchResults {
-	batch := &pgx.Batch{}
-	for _, a := range arg {
-		vals := []interface{}{
-			a.SrcID,
-			a.DstID,
-			a.BgRmpmID,
-			a.Weight,
-		}
-		batch.Queue(insertEdge, vals...)
-	}
-	br := q.db.SendBatch(ctx, batch)
-	return &InsertEdgeBatchResults{br, len(arg), false}
-}
-
-func (b *InsertEdgeBatchResults) Exec(f func(int, error)) {
-	defer b.br.Close()
-	for t := 0; t < b.tot; t++ {
-		if b.closed {
-			if f != nil {
-				f(t, ErrBatchAlreadyClosed)
-			}
-			continue
-		}
-		_, err := b.br.Exec()
-		if f != nil {
-			f(t, err)
-		}
-	}
-}
-
-func (b *InsertEdgeBatchResults) Close() error {
-	b.closed = true
-	return b.br.Close()
-}
-
 const insertEmbedding = `-- name: InsertEmbedding :batchexec
 INSERT INTO controversy_embeddings (controversy_id, bg_rmpm_id, embedding, content_hash)
 VALUES ($1, $2, $3, $4)

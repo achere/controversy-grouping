@@ -3,7 +3,6 @@ package graph
 import (
 	"context"
 	"log"
-	"sort"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
@@ -18,19 +17,28 @@ func RunGraph(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error
 		return err
 	}
 
-	nodes, err := q.ListEmbeddingNodes(ctx)
+	groups, err := q.ListGroups(ctx)
 	if err != nil {
 		return err
 	}
 
-	work := make(chan gen.ListEmbeddingNodesRow)
+	// One statement per group: each BuildGroupEdges computes the group's exact
+	// within-group k-NN and inserts its edges server-side. Groups own disjoint
+	// edge PKs, so concurrent workers never contend for the same row — no
+	// lock-ordering discipline is needed (this is what structurally retires the
+	// Phase B deadlock and its (src,dst) sort).
+	work := make(chan int64)
 
 	g, gCtx := errgroup.WithContext(ctx)
 
 	for i := 0; i < cfg.EmbedConcurrency; i++ {
 		g.Go(func() error {
-			for n := range work {
-				if err := processNode(gCtx, q, cfg, n); err != nil {
+			for bg := range work {
+				if err := q.BuildGroupEdges(gCtx, gen.BuildGroupEdgesParams{
+					BgRmpmID:    bg,
+					MaxDistance: 1.0 - cfg.SimThreshold,
+					K:           int32(cfg.KNNK),
+				}); err != nil {
 					return err
 				}
 			}
@@ -40,9 +48,9 @@ func RunGraph(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error
 
 	g.Go(func() error {
 		defer close(work)
-		for _, n := range nodes {
+		for _, bg := range groups {
 			select {
-			case work <- n:
+			case work <- bg:
 			case <-gCtx.Done():
 				return gCtx.Err()
 			}
@@ -58,62 +66,5 @@ func RunGraph(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error
 		return err
 	}
 	log.Printf("graph done: %d edges written", total)
-	return nil
-}
-
-func processNode(ctx context.Context, q *gen.Queries, cfg *config.Config, n gen.ListEmbeddingNodesRow) error {
-	neighbors, err := q.NearestNeighbors(ctx, gen.NearestNeighborsParams{
-		ControversyID: n.ControversyID,
-		BgRmpmID:      n.BgRmpmID,
-		Limit:         int32(cfg.KNNK),
-	})
-	if err != nil {
-		return err
-	}
-
-	var params []gen.InsertEdgeParams
-	for _, nb := range neighbors {
-		sim := 1.0 - nb.Distance
-		if sim < cfg.SimThreshold {
-			continue
-		}
-		src, dst := n.ControversyID, nb.ControversyID
-		if src > dst {
-			src, dst = dst, src
-		}
-		params = append(params, gen.InsertEdgeParams{
-			SrcID:    src,
-			DstID:    dst,
-			BgRmpmID: n.BgRmpmID,
-			Weight:   float32(sim),
-		})
-	}
-	if len(params) == 0 {
-		return nil
-	}
-
-	// Insert edges in a deterministic global key order so concurrent workers
-	// acquire edge-row locks in the same order. Each undirected edge is inserted
-	// by both endpoints' workers; without a consistent order, two overlapping
-	// batches can form a lock cycle (deadlock). Exact search's slower queries
-	// widened the overlap window that the old HNSW index's fast queries hid.
-	sort.Slice(params, func(i, j int) bool {
-		if params[i].SrcID != params[j].SrcID {
-			return params[i].SrcID < params[j].SrcID
-		}
-		return params[i].DstID < params[j].DstID
-	})
-
-	br := q.InsertEdge(ctx, params)
-	defer br.Close()
-	var firstErr error
-	br.Exec(func(_ int, err error) {
-		if err != nil && firstErr == nil {
-			firstErr = err
-		}
-	})
-	if firstErr != nil {
-		return firstErr
-	}
 	return nil
 }
