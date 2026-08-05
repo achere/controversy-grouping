@@ -8,7 +8,9 @@ TRUNCATE controversy_edges;
 TRUNCATE controversy_clusters;
 
 -- name: ListControversiesAfter :many
-SELECT id, bg_rmpm_id, title, body
+-- COALESCE pins bg_rmpm_name to a non-null string regardless of the prod
+-- column's nullability, so sqlc generates `string` (not pgtype.Text).
+SELECT id, bg_rmpm_id, title, body, COALESCE(bg_rmpm_name, '')::text AS bg_rmpm_name
 FROM controversies
 WHERE id > $1
 ORDER BY id

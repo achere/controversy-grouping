@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log"
-	"strings"
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,6 +30,10 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 
 	client := NewClient(cfg.EmbedAPIBaseURL, cfg.EmbedAPIKey, cfg.EmbedModel,
 		cfg.EmbedDimensions, cfg.EmbedMaxRetries)
+
+	// Built once, used only by the single producer goroutine below (its regex
+	// cache is not synchronized).
+	stripper := newEntityStripper()
 
 	batches := make(chan []record)
 	var embedded, failed int64
@@ -83,7 +86,7 @@ func RunEmbedding(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) e
 			}
 			batch := make([]record, 0, len(rows))
 			for _, row := range rows {
-				input := buildInput(row.Title, row.Body, cfg.EmbedMaxTokens)
+				input := buildInput(row.Title, row.Body, row.BgRmpmName, cfg.EmbedMaxTokens, stripper)
 				sum := sha256.Sum256([]byte(input))
 				batch = append(batch, record{id: row.ID, bgID: row.BgRmpmID, input: input, hash: hex.EncodeToString(sum[:])})
 				cursor = row.ID
@@ -130,8 +133,10 @@ func insertBatch(ctx context.Context, q *gen.Queries, batch []record, vectors []
 	return len(params), firstErr
 }
 
-func buildInput(title, body string, maxTokens int) string {
-	s := strings.TrimSpace(title) + "\n\n" + strings.TrimSpace(body)
+func buildInput(title, body, bgName string, maxTokens int, stripper *entityStripper) string {
+	// Strip the group-constant business-group name so the vector encodes the
+	// event, not the company. Done per field to preserve the title/body break.
+	s := stripper.clean(title, bgName) + "\n\n" + stripper.clean(body, bgName)
 	maxRunes := maxTokens * 4 // ~4 chars per token, conservative
 	r := []rune(s)
 	if len(r) > maxRunes {

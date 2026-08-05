@@ -62,7 +62,7 @@ func (q *Queries) CountEdges(ctx context.Context) (int64, error) {
 }
 
 const listControversiesAfter = `-- name: ListControversiesAfter :many
-SELECT id, bg_rmpm_id, title, body
+SELECT id, bg_rmpm_id, title, body, COALESCE(bg_rmpm_name, '')::text AS bg_rmpm_name
 FROM controversies
 WHERE id > $1
 ORDER BY id
@@ -75,12 +75,15 @@ type ListControversiesAfterParams struct {
 }
 
 type ListControversiesAfterRow struct {
-	ID       int64
-	BgRmpmID int64
-	Title    string
-	Body     string
+	ID         int64
+	BgRmpmID   int64
+	Title      string
+	Body       string
+	BgRmpmName string
 }
 
+// COALESCE pins bg_rmpm_name to a non-null string regardless of the prod
+// column's nullability, so sqlc generates `string` (not pgtype.Text).
 func (q *Queries) ListControversiesAfter(ctx context.Context, arg ListControversiesAfterParams) ([]ListControversiesAfterRow, error) {
 	rows, err := q.db.Query(ctx, listControversiesAfter, arg.ID, arg.Limit)
 	if err != nil {
@@ -95,6 +98,7 @@ func (q *Queries) ListControversiesAfter(ctx context.Context, arg ListControvers
 			&i.BgRmpmID,
 			&i.Title,
 			&i.Body,
+			&i.BgRmpmName,
 		); err != nil {
 			return nil, err
 		}
