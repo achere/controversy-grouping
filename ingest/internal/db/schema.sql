@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS controversies (
     body       TEXT   NOT NULL
 );
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS cluster_id BIGINT;
+-- Business-group display name (e.g. "TESLA INC"). Exists in production; the
+-- ALTER is a no-op there. Stripped from embed input so the vector encodes the
+-- event, not the group-constant company name.
+ALTER TABLE controversies ADD COLUMN IF NOT EXISTS bg_rmpm_name TEXT;
 
 CREATE TABLE IF NOT EXISTS controversy_embeddings (
     controversy_id BIGINT PRIMARY KEY,

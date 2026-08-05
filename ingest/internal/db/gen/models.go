@@ -10,11 +10,12 @@ import (
 )
 
 type Controversy struct {
-	ID        int64
-	BgRmpmID  int64
-	Title     string
-	Body      string
-	ClusterID pgtype.Int8
+	ID         int64
+	BgRmpmID   int64
+	Title      string
+	Body       string
+	ClusterID  pgtype.Int8
+	BgRmpmName pgtype.Text
 }
 
 type ControversyCluster struct {

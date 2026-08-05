@@ -25,9 +25,10 @@ planted AS (
     FROM group_spec s
     CROSS JOIN LATERAL generate_series(1, s.sz) AS gs(r)
 )
-INSERT INTO controversies (id, bg_rmpm_id, title, body)
+INSERT INTO controversies (id, bg_rmpm_id, title, body, bg_rmpm_name)
 SELECT row_number() OVER () AS id,
        bg,
        'cluster ' || bg || '-' || ((rn - 1) / 5),
-       'body '    || bg || '-' || ((rn - 1) / 5)
+       'body '    || bg || '-' || ((rn - 1) / 5),
+       'BG-' || bg   -- exercises the strip path; absent from title/body so no-op
 FROM planted;
