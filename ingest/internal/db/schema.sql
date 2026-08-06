@@ -14,6 +14,8 @@ ALTER TABLE controversies ADD COLUMN IF NOT EXISTS cluster_id BIGINT;
 -- event, not the group-constant company name.
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS bg_rmpm_name TEXT;
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS run_id BIGINT;
+ALTER TABLE controversies ADD COLUMN IF NOT EXISTS cohesion_score REAL;
+ALTER TABLE controversies ADD COLUMN IF NOT EXISTS centroid_similarity REAL;
 
 CREATE TABLE IF NOT EXISTS controversy_embeddings (
     controversy_id BIGINT PRIMARY KEY,
@@ -44,6 +46,8 @@ CREATE TABLE IF NOT EXISTS controversy_clusters (
     run_id         BIGINT NOT NULL,
     PRIMARY KEY (controversy_id, run_id)
 );
+ALTER TABLE controversy_clusters ADD COLUMN IF NOT EXISTS cohesion_score REAL;
+ALTER TABLE controversy_clusters ADD COLUMN IF NOT EXISTS centroid_similarity REAL;
 
 CREATE TABLE IF NOT EXISTS pipeline_runs (
     run_id            BIGINT PRIMARY KEY,
