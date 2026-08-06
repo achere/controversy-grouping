@@ -13,13 +13,40 @@ import leidenalg as la
 import psycopg
 
 
+def claim_run(dsn):
+    """Claim the pipeline_runs row `ingest` left at stage='GRAPH', or start a
+    standalone row if none exists (e.g. cluster.py run without ingest first).
+
+    Committed immediately on its own connection, separately from the big
+    clustering transaction below: that transaction doesn't commit until the
+    very end, so if this update were part of it, no other session could ever
+    observe stage='CLUSTERING' while the run is in progress, and a mid-run
+    crash would roll it back to 'GRAPH' — indistinguishable from unclaimed.
+    """
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        row = conn.execute(
+            "SELECT run_id FROM pipeline_runs WHERE stage = 'GRAPH' "
+            "ORDER BY started_at DESC LIMIT 1").fetchone()
+        if row:
+            run_id = row[0]
+            conn.execute(
+                "UPDATE pipeline_runs SET stage = 'CLUSTERING' WHERE run_id = %s",
+                (run_id,))
+            return run_id
+        run_id = int(time.time())
+        conn.execute(
+            "INSERT INTO pipeline_runs (run_id, stage) VALUES (%s, 'CLUSTERING')",
+            (run_id,))
+        return run_id
+
+
 def main():
     dsn = os.environ["DATABASE_URL"]
     # CPM resolution acts as a density/similarity threshold; keep it below the
     # typical edge weight (SIM_THRESHOLD .. 1.0). Tune against real data.
     resolution = float(os.environ.get("LEIDEN_RESOLUTION", "0.4"))
     seed = int(os.environ.get("LEIDEN_SEED", "42"))
-    run_id = int(time.time())
+    run_id = claim_run(dsn)
 
     next_cluster_id = 0
     groups = 0
@@ -67,16 +94,24 @@ def main():
                     "INSERT INTO controversy_clusters (controversy_id, cluster_id, run_id) "
                     "VALUES (%s, %s, %s)", rows)
 
-        # Reset all cluster_ids to NULL before the swap so that rows absent from
-        # this run (e.g. embedding failures) end up NULL rather than keeping a
-        # stale id from a previous run that could collide with a fresh cluster.
-        conn.execute("UPDATE controversies SET cluster_id = NULL")
+        # Reset all cluster_ids (and run_ids) to NULL before the swap so that
+        # rows absent from this run (e.g. embedding failures) end up NULL
+        # rather than keeping a stale id from a previous run that could
+        # collide with a fresh cluster.
+        conn.execute("UPDATE controversies SET cluster_id = NULL, run_id = NULL")
 
         # Atomic swap into the source table.
         conn.execute(
-            "UPDATE controversies c SET cluster_id = cc.cluster_id "
+            "UPDATE controversies c SET cluster_id = cc.cluster_id, run_id = cc.run_id "
             "FROM controversy_clusters cc "
             "WHERE cc.controversy_id = c.id AND cc.run_id = %s", (run_id,))
+
+        conn.execute(
+            "UPDATE pipeline_runs SET stage = 'COMPLETE', completed_at = now(), "
+            "leiden_resolution = %s, leiden_seed = %s, clusters_count = %s, groups_count = %s "
+            "WHERE run_id = %s",
+            (resolution, seed, next_cluster_id, groups, run_id))
+
         conn.commit()
 
     print(f"run {run_id}: {next_cluster_id} clusters across {groups} groups")
