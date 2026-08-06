@@ -86,28 +86,68 @@ def main():
                     g, la.CPMVertexPartition,
                     resolution_parameter=resolution, seed=seed)
 
+            membership = partition.membership
+            # Per-vertex mean weight of edges that stay within its final cluster;
+            # edges Leiden cut to a different community don't count toward cohesion.
+            same_cluster_weight = [0.0] * len(vids)
+            same_cluster_count = [0] * len(vids)
+            for s, d, w in edges:
+                si, di = index[s], index[d]
+                if membership[si] == membership[di]:
+                    fw = float(w)
+                    same_cluster_weight[si] += fw
+                    same_cluster_count[si] += 1
+                    same_cluster_weight[di] += fw
+                    same_cluster_count[di] += 1
+
             comm_to_cluster = {}
             rows = []
-            for vi, comm in enumerate(partition.membership):
+            for vi, comm in enumerate(membership):
                 if comm not in comm_to_cluster:
                     comm_to_cluster[comm] = next_cluster_id
                     next_cluster_id += 1
-                rows.append((vids[vi], comm_to_cluster[comm], run_id))
+                # NULL (not 0) when there's no same-cluster edge to average:
+                # true singletons, and nodes whose edges were all cut elsewhere.
+                cohesion = (same_cluster_weight[vi] / same_cluster_count[vi]
+                            if same_cluster_count[vi] else None)
+                rows.append((vids[vi], comm_to_cluster[comm], run_id, cohesion))
 
             with conn.cursor() as cur:
                 cur.executemany(
-                    "INSERT INTO controversy_clusters (controversy_id, cluster_id, run_id) "
-                    "VALUES (%s, %s, %s)", rows)
+                    "INSERT INTO controversy_clusters "
+                    "(controversy_id, cluster_id, run_id, cohesion_score) "
+                    "VALUES (%s, %s, %s, %s)", rows)
+
+        # Cluster-centroid similarity, computed once over the whole run (not
+        # per group): avg(embedding) grouped by cluster_id, then each member's
+        # cosine similarity to its own cluster's centroid. Done in SQL via
+        # pgvector's avg(vector) aggregate so no embeddings are pulled into
+        # Python. controversy_clusters was TRUNCATEd above, so it holds only
+        # this run's rows — the run_id filters below don't need an index.
+        conn.execute(
+            "UPDATE controversy_clusters cc "
+            "SET centroid_similarity = 1 - (ce.embedding <=> centroids.avg_embedding) "
+            "FROM controversy_embeddings ce, "
+            "(SELECT cc2.cluster_id, avg(ce2.embedding) AS avg_embedding "
+            " FROM controversy_clusters cc2 JOIN controversy_embeddings ce2 "
+            "   ON ce2.controversy_id = cc2.controversy_id "
+            " WHERE cc2.run_id = %s GROUP BY cc2.cluster_id) centroids "
+            "WHERE cc.controversy_id = ce.controversy_id AND cc.cluster_id = centroids.cluster_id "
+            "AND cc.run_id = %s",
+            (run_id, run_id))
 
         # Reset all cluster_ids (and run_ids) to NULL before the swap so that
         # rows absent from this run (e.g. embedding failures) end up NULL
         # rather than keeping a stale id from a previous run that could
         # collide with a fresh cluster.
-        conn.execute("UPDATE controversies SET cluster_id = NULL, run_id = NULL")
+        conn.execute(
+            "UPDATE controversies SET cluster_id = NULL, run_id = NULL, "
+            "cohesion_score = NULL, centroid_similarity = NULL")
 
         # Atomic swap into the source table.
         conn.execute(
-            "UPDATE controversies c SET cluster_id = cc.cluster_id, run_id = cc.run_id "
+            "UPDATE controversies c SET cluster_id = cc.cluster_id, run_id = cc.run_id, "
+            "cohesion_score = cc.cohesion_score, centroid_similarity = cc.centroid_similarity "
             "FROM controversy_clusters cc "
             "WHERE cc.controversy_id = c.id AND cc.run_id = %s", (run_id,))
 
