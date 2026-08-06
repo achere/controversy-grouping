@@ -7,6 +7,8 @@ package gen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const buildGroupEdges = `-- name: BuildGroupEdges :exec
@@ -137,6 +139,28 @@ func (q *Queries) ListGroups(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const startRun = `-- name: StartRun :exec
+INSERT INTO pipeline_runs (run_id, embed_dimensions, knn_k, sim_threshold)
+VALUES ($1, $2, $3, $4)
+`
+
+type StartRunParams struct {
+	RunID           int64
+	EmbedDimensions pgtype.Int4
+	KnnK            pgtype.Int4
+	SimThreshold    pgtype.Float4
+}
+
+func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) error {
+	_, err := q.db.Exec(ctx, startRun,
+		arg.RunID,
+		arg.EmbedDimensions,
+		arg.KnnK,
+		arg.SimThreshold,
+	)
+	return err
+}
+
 const truncateClusters = `-- name: TruncateClusters :exec
 TRUNCATE controversy_clusters
 `
@@ -161,5 +185,19 @@ TRUNCATE controversy_embeddings
 
 func (q *Queries) TruncateEmbeddings(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, truncateEmbeddings)
+	return err
+}
+
+const updateRunStage = `-- name: UpdateRunStage :exec
+UPDATE pipeline_runs SET stage = $2 WHERE run_id = $1
+`
+
+type UpdateRunStageParams struct {
+	RunID int64
+	Stage string
+}
+
+func (q *Queries) UpdateRunStage(ctx context.Context, arg UpdateRunStageParams) error {
+	_, err := q.db.Exec(ctx, updateRunStage, arg.RunID, arg.Stage)
 	return err
 }

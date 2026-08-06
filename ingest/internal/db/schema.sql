@@ -43,3 +43,20 @@ CREATE TABLE IF NOT EXISTS controversy_clusters (
     run_id         BIGINT NOT NULL,
     PRIMARY KEY (controversy_id, run_id)
 );
+
+CREATE TABLE IF NOT EXISTS pipeline_runs (
+    run_id            BIGINT PRIMARY KEY,
+    started_at        timestamptz NOT NULL DEFAULT now(),
+    stage             TEXT NOT NULL DEFAULT 'EMBEDDING'
+                          CHECK (stage IN ('EMBEDDING', 'GRAPH', 'CLUSTERING', 'COMPLETE')),
+    embed_dimensions  INT,
+    knn_k             INT,
+    sim_threshold     REAL,
+    leiden_resolution REAL,
+    leiden_seed       INT,
+    clusters_count    INT,
+    groups_count      INT,
+    completed_at      timestamptz
+);
+
+ALTER TABLE controversies ADD COLUMN IF NOT EXISTS run_id BIGINT;

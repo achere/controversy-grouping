@@ -57,3 +57,10 @@ ON CONFLICT (src_id, dst_id) DO NOTHING;
 
 -- name: CountEdges :one
 SELECT count(*) FROM controversy_edges;
+
+-- name: StartRun :exec
+INSERT INTO pipeline_runs (run_id, embed_dimensions, knn_k, sim_threshold)
+VALUES ($1, $2, $3, $4);
+
+-- name: UpdateRunStage :exec
+UPDATE pipeline_runs SET stage = $2 WHERE run_id = $1;
