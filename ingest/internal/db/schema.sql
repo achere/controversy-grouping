@@ -13,6 +13,7 @@ ALTER TABLE controversies ADD COLUMN IF NOT EXISTS cluster_id BIGINT;
 -- ALTER is a no-op there. Stripped from embed input so the vector encodes the
 -- event, not the group-constant company name.
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS bg_rmpm_name TEXT;
+ALTER TABLE controversies ADD COLUMN IF NOT EXISTS run_id BIGINT;
 
 CREATE TABLE IF NOT EXISTS controversy_embeddings (
     controversy_id BIGINT PRIMARY KEY,
@@ -42,4 +43,19 @@ CREATE TABLE IF NOT EXISTS controversy_clusters (
     cluster_id     BIGINT NOT NULL,
     run_id         BIGINT NOT NULL,
     PRIMARY KEY (controversy_id, run_id)
+);
+
+CREATE TABLE IF NOT EXISTS pipeline_runs (
+    run_id            BIGINT PRIMARY KEY,
+    started_at        timestamptz NOT NULL DEFAULT now(),
+    stage             TEXT NOT NULL DEFAULT 'EMBEDDING'
+                          CHECK (stage IN ('EMBEDDING', 'GRAPH', 'CLUSTERING', 'COMPLETE')),
+    embed_dimensions  INT,
+    knn_k             INT,
+    sim_threshold     REAL,
+    leiden_resolution REAL,
+    leiden_seed       INT,
+    clusters_count    INT,
+    groups_count      INT,
+    completed_at      timestamptz
 );

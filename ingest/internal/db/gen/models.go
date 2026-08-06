@@ -16,6 +16,7 @@ type Controversy struct {
 	Body       string
 	ClusterID  pgtype.Int8
 	BgRmpmName pgtype.Text
+	RunID      pgtype.Int8
 }
 
 type ControversyCluster struct {
@@ -37,4 +38,18 @@ type ControversyEmbedding struct {
 	Embedding     pgvector.Vector
 	ContentHash   string
 	UpdatedAt     pgtype.Timestamptz
+}
+
+type PipelineRun struct {
+	RunID            int64
+	StartedAt        pgtype.Timestamptz
+	Stage            string
+	EmbedDimensions  pgtype.Int4
+	KnnK             pgtype.Int4
+	SimThreshold     pgtype.Float4
+	LeidenResolution pgtype.Float4
+	LeidenSeed       pgtype.Int4
+	ClustersCount    pgtype.Int4
+	GroupsCount      pgtype.Int4
+	CompletedAt      pgtype.Timestamptz
 }
