@@ -23,12 +23,18 @@ that ranking, it's the visual follow-through once you have an id.
 
 ## 2. Scope — two modes, one script
 
-`scripts/visualize_cluster.py`, run via `uv run` (PEP 723 inline script
-metadata, like the rest of `scripts/` — no new `pyproject.toml`):
+`cluster/visualize_cluster.py`, run the same way as `cluster.py` — via
+`cd cluster && uv run python visualize_cluster.py`, reusing `cluster/`'s
+existing `pyproject.toml`/`uv.lock` (already declares `psycopg[binary]`, the
+only dependency this needs). This matches the codebase's actual convention:
+`fake_embed_server.py` (stdlib-only) runs via plain `python3`, while
+`cluster.py` (needs `psycopg`) runs via `cluster/`'s uv project — there's no
+PEP 723 inline-script-metadata usage anywhere in this repo, so this doesn't
+introduce one.
 
 ```bash
-uv run scripts/visualize_cluster.py --group <bg_rmpm_id>
-uv run scripts/visualize_cluster.py --cluster <cluster_id>
+cd cluster && uv run python visualize_cluster.py --group <bg_rmpm_id>
+cd cluster && uv run python visualize_cluster.py --cluster <cluster_id>
 ```
 
 - `--group`: every `controversies` row with that `bg_rmpm_id`, every
@@ -46,7 +52,7 @@ directory, path printed to stdout. Open it directly in a browser — no server,
 no separate JSON fetch (data is inlined as a `<script>` variable).
 
 **D3 is vendored, not CDN-loaded.** A copy of `d3.v7.min.js` is checked into
-`scripts/vendor/d3.v7.min.js`; the script reads it at generation time and
+`cluster/vendor/d3.v7.min.js`; the script reads it at generation time and
 inlines its full source into a `<script>` block in the output HTML. The
 generated file is then fully offline-capable and portable — no internet
 dependency either to generate it or to open it later, and no fragile version
@@ -116,7 +122,8 @@ the DB/HTML-writing code, so it's easy to reason about even without a test
   clusters worth looking at; duplicating that in Python/HTML is unnecessary
   scope. This tool starts from an id you already have.
 - **Live DB queries / a running app.** Static, one-shot, file-based — matches
-  every other tool in `scripts/`.
+  every other tool in this pipeline (`cluster.py`, the `scripts/` inspection
+  files).
 - **Rendering an entire run at once.** Explicitly ruled out by scale (§1).
 
 ## 8. Validation
@@ -124,13 +131,13 @@ the DB/HTML-writing code, so it's easy to reason about even without a test
 Manual, by generating and eyeballing output — no automated tests (§7):
 
 1. Run the pipeline against dev seed data (`scripts/README.md` prerequisites).
-2. `uv run scripts/visualize_cluster.py --group <a known small bg_rmpm_id>`,
-   open the resulting HTML, confirm: node count matches
+2. `cd cluster && uv run python visualize_cluster.py --group <a known small
+   bg_rmpm_id>`, open the resulting HTML, confirm: node count matches
    `SELECT count(*) FROM controversies WHERE bg_rmpm_id = ...`, edges match
    `controversy_edges`, colors group visually by `cluster_id`, zoom/pan/drag
    all work.
-3. `uv run scripts/visualize_cluster.py --cluster <a cluster_id with a known
-   cross-cluster edge from inspect_clusters.sql [D]>`, confirm the outside
+3. `cd cluster && uv run python visualize_cluster.py --cluster <a cluster_id
+   with a known cross-cluster edge from inspect_clusters.sql [D]>`, confirm the outside
    neighbor renders dashed/muted and the crossing edge is visible.
 4. Confirm the generated HTML opens with no network requests (disconnect
    network, reload) — proves D3 vendoring worked.
