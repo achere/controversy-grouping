@@ -17,6 +17,12 @@ def claim_run(dsn):
     """Claim the pipeline_runs row `ingest` left at stage='GRAPH', or start a
     standalone row if none exists (e.g. cluster.py run without ingest first).
 
+    The claim is a single atomic UPDATE ... WHERE run_id = (SELECT ... FOR
+    UPDATE SKIP LOCKED) RETURNING, not a separate SELECT-then-UPDATE — two
+    concurrent cluster.py runs must not both claim the same row (only
+    concurrencyPolicy: Forbid prevents that for the CronJob path; a manual
+    re-run during tuning is not protected by it).
+
     Committed immediately on its own connection, separately from the big
     clustering transaction below: that transaction doesn't commit until the
     very end, so if this update were part of it, no other session could ever
@@ -25,14 +31,13 @@ def claim_run(dsn):
     """
     with psycopg.connect(dsn, autocommit=True) as conn:
         row = conn.execute(
-            "SELECT run_id FROM pipeline_runs WHERE stage = 'GRAPH' "
-            "ORDER BY started_at DESC LIMIT 1").fetchone()
+            "UPDATE pipeline_runs SET stage = 'CLUSTERING' "
+            "WHERE run_id = ("
+            "  SELECT run_id FROM pipeline_runs WHERE stage = 'GRAPH' "
+            "  ORDER BY started_at DESC LIMIT 1 FOR UPDATE SKIP LOCKED"
+            ") RETURNING run_id").fetchone()
         if row:
-            run_id = row[0]
-            conn.execute(
-                "UPDATE pipeline_runs SET stage = 'CLUSTERING' WHERE run_id = %s",
-                (run_id,))
-            return run_id
+            return row[0]
         run_id = int(time.time())
         conn.execute(
             "INSERT INTO pipeline_runs (run_id, stage) VALUES (%s, 'CLUSTERING')",

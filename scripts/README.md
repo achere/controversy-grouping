@@ -221,7 +221,10 @@ FROM pipeline_runs ORDER BY started_at DESC LIMIT 1;"
 ```
 
 A healthy completed run shows `stage = COMPLETE` with every column populated
-and plausible counts. A run stuck at `EMBEDDING` or `GRAPH` died in `ingest`;
+and plausible counts (a standalone `cluster.py` run — one with no
+`ingest`-created `GRAPH` row to claim — legitimately reaches `COMPLETE` with
+the `ingest`-side config columns left NULL). A run stuck at `EMBEDDING` or
+`GRAPH` died in `ingest`;
 stuck at `CLUSTERING`, it died in `cluster.py` — the `stage` column tells you
 which side to check logs for.
 

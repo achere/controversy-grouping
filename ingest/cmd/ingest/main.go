@@ -21,6 +21,12 @@ func main() {
 	stage := flag.String("stage", "all", "stage to run: all|schema|embed|graph")
 	flag.Parse()
 
+	switch *stage {
+	case "all", "schema", "embed", "graph":
+	default:
+		log.Fatalf("invalid -stage %q: must be one of all|schema|embed|graph", *stage)
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("config: %v", err)
