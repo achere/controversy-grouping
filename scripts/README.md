@@ -237,3 +237,36 @@ psql "$DATABASE_URL" -c "SELECT count(*) FROM controversies WHERE run_id IS NULL
 Should always be `0`.
 
 Design: `docs/superpowers/specs/2026-08-06-pipeline-run-stats-design.md`.
+
+---
+
+# Cluster membership stats — `cohesion_score`, `centroid_similarity`
+
+Every clustered controversy also carries two confidence signals on its
+`cluster_id` assignment (Leiden itself stays hard-clustering — a controversy
+belongs to exactly one cluster; these just say how confidently):
+
+- **`cohesion_score`** — mean weight of this controversy's edges that stay
+  within its own final cluster (edges Leiden cut to a different community
+  don't count). `NULL` for true singletons and for any node whose edges were
+  all cut elsewhere — there's no same-cluster edge to average.
+- **`centroid_similarity`** — cosine similarity between this controversy's
+  embedding and the mean embedding of all controversies in its cluster.
+  Always populated for a clustered row, since a cluster always contains at
+  least its own member (a singleton's centroid is its own embedding, so it
+  scores `1.0`).
+
+Spot-check a cluster's internal consistency:
+
+```bash
+psql "$DATABASE_URL" -c "
+SELECT id, cluster_id, cohesion_score, centroid_similarity
+FROM controversies WHERE cluster_id = :cluster_id ORDER BY id;"
+```
+
+A low `cohesion_score` or `centroid_similarity` on an otherwise multi-member
+cluster flags a borderline member — worth a manual look via
+`scripts/inspect_clusters.sql` ([C] inspect one cluster) to judge whether it's
+genuinely the same controversy as the rest of the cluster.
+
+Design: `docs/superpowers/specs/2026-08-06-cluster-membership-stats-design.md`.
