@@ -197,3 +197,40 @@ Tunables at the top of the file: `\set topn 30`, `\set cluster_id 0` (which clus
 
 Cluster knobs are env vars for `cluster.py` (`LEIDEN_RESOLUTION`, `LEIDEN_SEED`); see
 `docs/superpowers/specs/2026-06-23-controversy-grouping-design.md` §6 and §11.
+
+---
+
+# Run stats — `pipeline_runs`
+
+Every pipeline run gets one row in `pipeline_runs`, recording the config it
+used (`sim_threshold`, `knn_k`, `embed_dimensions`, `leiden_resolution`,
+`leiden_seed`), a progress marker (`stage`: `EMBEDDING` → `GRAPH` →
+`CLUSTERING` → `COMPLETE`), outcome counts (`clusters_count`,
+`groups_count`), and timestamps (`started_at`, `completed_at`). Every
+`controversies` row carries a `run_id` pointing at the run that last computed
+its `cluster_id`.
+
+Check the latest run:
+
+```bash
+psql "$DATABASE_URL" -c "
+SELECT run_id, stage, started_at, completed_at,
+       embed_dimensions, knn_k, sim_threshold,
+       leiden_resolution, leiden_seed, clusters_count, groups_count
+FROM pipeline_runs ORDER BY started_at DESC LIMIT 1;"
+```
+
+A healthy completed run shows `stage = COMPLETE` with every column populated
+and plausible counts. A run stuck at `EMBEDDING` or `GRAPH` died in `ingest`;
+stuck at `CLUSTERING`, it died in `cluster.py` — the `stage` column tells you
+which side to check logs for.
+
+Confirm every clustered controversy is attributed to a run:
+
+```bash
+psql "$DATABASE_URL" -c "SELECT count(*) FROM controversies WHERE run_id IS NULL AND cluster_id IS NOT NULL;"
+```
+
+Should always be `0`.
+
+Design: `docs/superpowers/specs/2026-08-06-pipeline-run-stats-design.md`.
