@@ -240,6 +240,34 @@ Design: `docs/superpowers/specs/2026-08-06-pipeline-run-stats-design.md`.
 
 ---
 
+# Visualizing a group or cluster — `cluster/visualize_cluster.py`
+
+The visual follow-through once you have an id from `inspect_clusters.sql` —
+useful once `[B]` (largest clusters) or `[D]` (strong edges crossing cluster
+boundaries) has flagged something worth looking at *as a shape*, not just
+rows. Renders `controversies` as nodes and `controversy_edges` as weighted,
+force-directed edges, colored by `cluster_id`.
+
+```bash
+cd cluster && uv run python visualize_cluster.py --group <bg_rmpm_id>
+cd cluster && uv run python visualize_cluster.py --cluster <cluster_id>
+```
+
+- `--group` renders every controversy and edge in one `bg_rmpm_id` — the full
+  local picture.
+- `--cluster` renders one cluster's members plus their one-hop neighbors
+  outside the cluster (dashed/muted), the visual version of `[D]`'s
+  over-split check.
+
+Each invocation writes one self-contained, offline HTML file
+(`graph_group_<id>.html` / `graph_cluster_<id>.html`) to the current
+directory and prints its path — open it directly in a browser, no server, no
+network dependency (D3 is vendored, not CDN-loaded).
+
+Design: `docs/superpowers/specs/2026-08-06-visualize-cluster-graph-design.md`.
+
+---
+
 # Cluster membership stats — `cohesion_score`, `centroid_similarity`
 
 Every clustered controversy also carries two confidence signals on its
