@@ -43,6 +43,8 @@ def _fetch_cluster(conn, cluster_id):
     if not members:
         return [], [], []
     bg_rmpm_id = members[0][3]
+    assert all(m[3] == bg_rmpm_id for m in members), \
+        f"cluster {cluster_id} spans multiple bg_rmpm_id — invariant violated"
     member_rows = [(m[0], m[1], m[2], m[4]) for m in members]
     member_ids = [m[0] for m in member_rows]
     edges = conn.execute(
@@ -61,14 +63,18 @@ def _fetch_cluster(conn, cluster_id):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--group", type=int, help="bg_rmpm_id to render")
     target.add_argument("--cluster", type=int, help="cluster_id to render")
     args = parser.parse_args()
 
     dsn = _dsn()
-    d3_source = _VENDOR_D3.read_text()
+    if not _VENDOR_D3.exists():
+        sys.exit(f"vendored D3 not found at {_VENDOR_D3} — see cluster/vendor/")
+    d3_source = _VENDOR_D3.read_text(encoding="utf-8")
 
     with psycopg.connect(dsn, autocommit=True) as conn:
         if args.group is not None:
@@ -88,13 +94,12 @@ def main():
 
     node_count = len(graph["nodes"])
     if node_count > NODE_WARNING_THRESHOLD:
-        print(
-            f"warning: {node_count} nodes is a lot to render readably; "
-            "consider --cluster for a narrower view",
-            file=sys.stderr,
-        )
+        message = f"warning: {node_count} nodes is a lot to render readably"
+        if args.group is not None:
+            message += "; consider --cluster for a narrower view"
+        print(message, file=sys.stderr)
 
-    out_path.write_text(render_html(graph, title, d3_source))
+    out_path.write_text(render_html(graph, title, d3_source), encoding="utf-8")
     print(out_path)
 
 

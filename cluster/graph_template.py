@@ -65,9 +65,12 @@ const node = g.append("g").selectAll("circle").data(graph.nodes).join("circle")
 
 const tooltip = d3.select("#tooltip");
 node.on("mouseover", (event, d) => {
-  tooltip.style("display", "block").html(
-    `<b>${d.title}</b><br>id ${d.id} &middot; cluster ${d.cluster_id ?? "none"}<br>${d.body ?? ""}`
-  );
+  tooltip.style("display", "block").html("");
+  tooltip.append("b").text(d.title);
+  tooltip.append("br");
+  tooltip.append("span").text(`id ${d.id} · cluster ${d.cluster_id ?? "none"}`);
+  tooltip.append("br");
+  tooltip.append("span").text(d.body ?? "");
 }).on("mousemove", (event) => {
   tooltip.style("left", (event.clientX + 12) + "px").style("top", (event.clientY + 12) + "px");
 }).on("mouseout", () => {
@@ -103,7 +106,9 @@ def render_html(graph, title, d3_source):
     d3_source: full text of the vendored D3 build, inlined so the output
     file has no external script dependency."""
     escaped_title = html.escape(title)
-    data_json = json.dumps(graph)
+    # Escape "</" so a literal "</script>" inside DB text (title/body) can't
+    # close the <script> tag early and truncate/corrupt the page.
+    data_json = json.dumps(graph).replace("</", "<\\/")
     return (
         "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n"
         f"<title>{escaped_title}</title>\n"
