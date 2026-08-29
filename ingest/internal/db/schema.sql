@@ -17,6 +17,17 @@ ALTER TABLE controversies ADD COLUMN IF NOT EXISTS run_id BIGINT;
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS cohesion_score REAL;
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS centroid_similarity REAL;
 
+-- Source table. In production this already exists, so CREATE is a no-op;
+-- locally it bootstraps the table. A controversy listed here is "pinned": the
+-- cluster it belongs to keeps its cluster_id and its members across runs.
+-- See docs/superpowers/specs/2026-08-29-incremental-cluster-stability-design.md
+CREATE TABLE IF NOT EXISTS analyses_controversies (
+    analysis_id    BIGINT NOT NULL,
+    controversy_id BIGINT NOT NULL,
+    PRIMARY KEY (analysis_id, controversy_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ac_controversy ON analyses_controversies (controversy_id);
+
 CREATE TABLE IF NOT EXISTS controversy_embeddings (
     controversy_id BIGINT PRIMARY KEY,
     bg_rmpm_id     BIGINT      NOT NULL,
