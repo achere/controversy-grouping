@@ -12,6 +12,8 @@ import igraph as ig
 import leidenalg as la
 import psycopg
 
+from stability import assign_cluster_ids
+
 
 def claim_run(dsn):
     """Claim the pipeline_runs row `ingest` left at stage='GRAPH', or start a
@@ -53,21 +55,44 @@ def main():
     seed = int(os.environ.get("LEIDEN_SEED", "42"))
     run_id = claim_run(dsn)
 
-    next_cluster_id = 0
     groups = 0
 
     with psycopg.connect(dsn, autocommit=False) as conn:
         conn.execute("TRUNCATE controversy_clusters")
 
+        # Fresh ids start above every id ever minted, so they can never collide
+        # with a preserved pinned id. Read before the reset near the end of this
+        # transaction, which is what clears cluster_id.
+        next_cluster_id = conn.execute(
+            "SELECT COALESCE(MAX(cluster_id), -1) + 1 FROM controversies").fetchone()[0]
+
+        # Last completed run's assignment, and which of those clusters are
+        # pinned by an analysis. Keyed per group: a controversy that changed
+        # bg_rmpm_id must not drag its old cluster into the new group, which
+        # would break the cross-group invariant.
+        prior = dict(conn.execute(
+            "SELECT id, cluster_id FROM controversies "
+            "WHERE cluster_id IS NOT NULL").fetchall())
+        pinned_by_bg = {}
+        for bg, cid in conn.execute(
+                "SELECT c.bg_rmpm_id, c.cluster_id FROM controversies c "
+                "JOIN analyses_controversies ac ON ac.controversy_id = c.id "
+                "WHERE c.cluster_id IS NOT NULL "
+                "GROUP BY 1, 2").fetchall():
+            pinned_by_bg.setdefault(bg, set()).add(cid)
+
+        # ORDER BY so two runs over identical data mint identical fresh ids.
         bgs = [r[0] for r in conn.execute(
-            "SELECT DISTINCT bg_rmpm_id FROM controversy_embeddings").fetchall()]
+            "SELECT DISTINCT bg_rmpm_id FROM controversy_embeddings "
+            "ORDER BY bg_rmpm_id").fetchall()]
 
         for bg in bgs:
             groups += 1
             # NOTE: controversies with no embedding row (Stage-1 failures) are not
             # vertices here and will keep cluster_id NULL — a known POC limitation.
             vids = [r[0] for r in conn.execute(
-                "SELECT controversy_id FROM controversy_embeddings WHERE bg_rmpm_id = %s",
+                "SELECT controversy_id FROM controversy_embeddings "
+                "WHERE bg_rmpm_id = %s ORDER BY controversy_id",
                 (bg,)).fetchall()]
             edges = conn.execute(
                 "SELECT src_id, dst_id, weight FROM controversy_edges WHERE bg_rmpm_id = %s",
@@ -86,31 +111,33 @@ def main():
                     g, la.CPMVertexPartition,
                     resolution_parameter=resolution, seed=seed)
 
-            membership = partition.membership
+            # Map Leiden's communities onto final cluster ids, preserving any
+            # cluster an analysis has pinned. Must happen before cohesion below:
+            # cohesion is about the FINAL cluster, not Leiden's raw community.
+            labels, next_cluster_id = assign_cluster_ids(
+                vids, partition.membership, edges, prior,
+                pinned_by_bg.get(bg, set()), next_cluster_id)
+
             # Per-vertex mean weight of edges that stay within its final cluster;
-            # edges Leiden cut to a different community don't count toward cohesion.
+            # edges crossing into a different cluster don't count toward cohesion.
             same_cluster_weight = [0.0] * len(vids)
             same_cluster_count = [0] * len(vids)
             for s, d, w in edges:
                 si, di = index[s], index[d]
-                if membership[si] == membership[di]:
+                if labels[si] == labels[di]:
                     fw = float(w)
                     same_cluster_weight[si] += fw
                     same_cluster_count[si] += 1
                     same_cluster_weight[di] += fw
                     same_cluster_count[di] += 1
 
-            comm_to_cluster = {}
             rows = []
-            for vi, comm in enumerate(membership):
-                if comm not in comm_to_cluster:
-                    comm_to_cluster[comm] = next_cluster_id
-                    next_cluster_id += 1
+            for vi in range(len(vids)):
                 # NULL (not 0) when there's no same-cluster edge to average:
-                # true singletons, and nodes whose edges were all cut elsewhere.
+                # true singletons, and nodes whose edges all leave the cluster.
                 cohesion = (same_cluster_weight[vi] / same_cluster_count[vi]
                             if same_cluster_count[vi] else None)
-                rows.append((vids[vi], comm_to_cluster[comm], run_id, cohesion))
+                rows.append((vids[vi], labels[vi], run_id, cohesion))
 
             with conn.cursor() as cur:
                 cur.executemany(
@@ -151,15 +178,19 @@ def main():
             "FROM controversy_clusters cc "
             "WHERE cc.controversy_id = c.id AND cc.run_id = %s", (run_id,))
 
+        clusters_count = conn.execute(
+            "SELECT count(DISTINCT cluster_id) FROM controversy_clusters "
+            "WHERE run_id = %s", (run_id,)).fetchone()[0]
+
         conn.execute(
             "UPDATE pipeline_runs SET stage = 'COMPLETE', completed_at = now(), "
             "leiden_resolution = %s, leiden_seed = %s, clusters_count = %s, groups_count = %s "
             "WHERE run_id = %s",
-            (resolution, seed, next_cluster_id, groups, run_id))
+            (resolution, seed, clusters_count, groups, run_id))
 
         conn.commit()
 
-    print(f"run {run_id}: {next_cluster_id} clusters across {groups} groups")
+    print(f"run {run_id}: {clusters_count} clusters across {groups} groups")
 
 
 if __name__ == "__main__":
