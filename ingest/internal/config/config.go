@@ -37,10 +37,18 @@ func Load() (*Config, error) {
 	if c.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
 	}
-	if c.EmbedAPIBaseURL == "" {
-		return nil, fmt.Errorf("EMBED_API_BASE_URL is required")
-	}
 	return c, nil
+}
+
+// RequireEmbedAPI validates the settings only the embedding stage uses. Load
+// deliberately doesn't: -stage=schema and -stage=graph never call the embedding
+// API, so demanding EMBED_API_BASE_URL from them fails runs that would have
+// worked.
+func (c *Config) RequireEmbedAPI() error {
+	if c.EmbedAPIBaseURL == "" {
+		return fmt.Errorf("EMBED_API_BASE_URL is required for this stage")
+	}
+	return nil
 }
 
 func getenv(k, def string) string {

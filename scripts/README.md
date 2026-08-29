@@ -298,3 +298,70 @@ cluster flags a borderline member — worth a manual look via
 genuinely the same controversy as the rest of the cluster.
 
 Design: `docs/superpowers/specs/2026-08-06-cluster-membership-stats-design.md`.
+
+---
+
+# Incremental stability — `run_incremental.sh`
+
+Production reloads controversies daily as a **full reload that preserves
+existing ids**. Clusters attached to an analysis (via `analyses_controversies`)
+must survive that: they keep their `cluster_id`, keep their members, and may only
+**grow** as new near-duplicates arrive. Clusters with no analysis attached carry
+no such guarantee and churn freely.
+
+```bash
+export DATABASE_URL='postgres://postgres:postgres@localhost:5432/controversies?sslmode=disable'
+scripts/run_incremental.sh
+```
+
+One command: it starts the fake embedder, seeds a day-1 fixture, runs the full
+pipeline, snapshots into `incremental_day1`, applies an INSERT-only day-2 delta,
+re-runs, and reports. **Exit code 0 means the guarantee held**; any breach raises
+a `[I1]`–`[I5]` exception and exits non-zero.
+
+## What the report shows
+
+- **[1] Pinned clusters, before and after** — `day1_size` vs `today_size` and
+  `rows_gained`. A pinned cluster may only grow; shrinking is a bug.
+- **[2] Where each new row landed** — whether an addition joined an existing
+  pinned cluster or formed a new one. Both outcomes are correct; which one you
+  expect depends on the row.
+- **[3] Suppressed merges** — pairs of pinned clusters that a strong edge says
+  are the same controversy, but which stayed split because both are pinned.
+  Expect exactly one (the A/B pair). Growth here on real data is the signal that
+  the deferred review table is worth building:
+  `docs/future-work/2026-08-29-merge-conflict-review.md`.
+- **[4] Unpinned churn** — how many unpinned rows changed cluster. Expected to be
+  large. This is the cost of scoping stability to analysed clusters.
+- **[5] Coverage** — `unclustered`, `cross_group_clusters`, cluster counts.
+
+## The invariants
+
+| | Checks |
+|---|---|
+| `[I1]` | Every row whose day-1 cluster was pinned still has that exact `cluster_id` — id preserved *and* co-members not split off |
+| `[I2]` | No cluster reuses a day-1 id without being pinned |
+| `[I3]` | `unclustered = 0` and `cross_group_clusters = 0` still hold |
+| `[I4]` | The bridge row really has edges into both pinned clusters |
+| `[I5]` | Those clusters are still separate, and an edge still connects them |
+
+`[I4]` and `[I5]` exist because the merge-conflict case can fail *silently*: if
+the bridge row's similarity falls under `SIM_THRESHOLD`, no edge is written, no
+conflict arises, and every other check passes while nothing was tested.
+
+## Tuning `SIM_THRESHOLD`
+
+The fixture's geometry is derived, not hardcoded — `scripts/bridge_geometry.py`
+reads `SIM_THRESHOLD` and `EMBED_DIMENSIONS` and emits mix expressions that place
+cluster B just below the cutoff from A and the bridge row above it on both sides.
+Constructible for `SIM_THRESHOLD` up to about `0.85`. Beyond that the script
+exits non-zero and the driver prints a prominent `SKIPPED`, dropping `[I4]`/`[I5]`
+while every other invariant still runs.
+
+## Scope
+
+Only additions and new business groups are fixtured. Edited and deleted rows are
+tolerated by the mechanism but not tested. Embedding is still full every run —
+the reload is handled as a full reload.
+
+Design: `docs/superpowers/specs/2026-08-29-incremental-cluster-stability-design.md`.
