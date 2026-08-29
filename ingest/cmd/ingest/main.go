@@ -31,6 +31,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	if *stage == "all" || *stage == "embed" {
+		if err := cfg.RequireEmbedAPI(); err != nil {
+			log.Fatalf("config: %v", err)
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
