@@ -239,20 +239,67 @@ def vector_for(text: str):
     ...  # unchanged hash path
 ```
 
-**The mix weights are load-bearing and constrained.** With near-orthogonal part
-vectors, a mix of weights `wa`/`wb` sits at cosine `wa/hypot(wa,wb)` from part A
-and `wb/hypot(wa,wb)` from part B. *Both* must clear `SIM_THRESHOLD = 0.6` or the
-weaker edge is never written and there is no bridge — an unbridged row would make
-the fixture pass while testing nothing. That requires each weight's squared share
-to exceed `0.36`, which rules out the obvious `2`/`1` (cosines `0.894` / `0.447`
-— B's edge is dropped). `6`/`5` gives `0.768` / `0.640`: both above threshold, and
-far enough apart that rule 2's similarity comparison decides the outcome rather
-than its tiebreak.
-
 Fixture rows put their token in `title` and leave `body = ''` so inputs stay
-canonical.
+canonical. Mix weights are floats, so `float(w)` above is deliberate.
 
-### 6.2 Fixture
+### 6.2 Deriving the fixture geometry from `SIM_THRESHOLD`
+
+Mix weights are load-bearing: if a bridge row's cosine to either pinned cluster
+falls below `SIM_THRESHOLD`, that edge is never written, no bridge exists, and
+**the merge-conflict case passes while testing nothing**. Hardcoding weights
+means the fixture silently rots the first time anyone tunes the threshold — which
+`scripts/README.md` actively tells them to do. So the geometry is derived.
+
+The naive derivation has a hard ceiling. A mix of two *orthogonal* tokens
+satisfies `cos_a² + cos_b² = 1`, so neither cosine can exceed `0.707` and no
+bridge exists at `SIM_THRESHOLD ≥ 0.65`. The fix is to derive cluster **B**'s
+vector too, rather than leaving it orthogonal to A: place B just *below* the
+cutoff from A, so the bridge only has to span a narrow gap.
+
+`scripts/bridge_geometry.py` (stdlib only, like `fake_embed_server.py`) reads
+`SIM_THRESHOLD` and `EMBED_DIMENSIONS` from the environment and prints
+shell-evalable mix expressions:
+
+```python
+m        = 3.0 / dim**0.5            # 3 sd of the near-orthogonality drift
+cos_ab   = T - m                     # B sits just BELOW threshold from A
+cos_brdg = sqrt((1 + cos_ab) / 2)    # bridge at the midpoint angle
+if cos_brdg < T + m:
+    exit("cannot construct a bridge at SIM_THRESHOLD=%s" % T)
+alpha = acos(cos_ab)
+B      = (cos(alpha),     sin(alpha))       # weights over (spill, bonus)
+bridge = (cos(alpha / 2), sin(alpha / 2))
+```
+
+The margin `m` is sized from the embedding dimension, not guessed: random unit
+vectors in `DIM` dimensions are only *near*-orthogonal, with `a·b` distributed
+around zero at sd `1/√DIM`. Measured against the real `fake_embed_server.py`
+hash at `DIM = 1536`: sd `0.0267` (vs `1/√1536 = 0.0255`), excursions to `0.083`.
+A 3-sd margin covers it.
+
+Verified against the actual embedder over 200 token pairs per threshold:
+
+| `SIM_THRESHOLD` | `cos(A,B)` — must stay **below** | worst `cos(bridge, ·)` — must clear | violations |
+|---|---|---|---|
+| 0.5 | 0.423 | — | — |
+| 0.6 | 0.565 (max observed) | 0.854 | 0/200 |
+| 0.7 | 0.623 | — | — |
+| 0.8 | 0.746 (max observed) | 0.919 | 0/200 |
+| 0.9 | **infeasible** — script exits | | |
+
+`0.9` is genuinely unconstructible at a 3-sd margin: B must sit below `0.9` from
+A, which puts the midpoint at `0.955`, under the `0.977` the bridge needs. The
+script says so and the driver skips the merge-conflict rows, printing a
+prominent `SKIPPED` line (§6.4). Everything else in the harness still runs — a
+threshold outside the constructible range must not block the other invariants.
+
+Deriving B this way also makes the fixture more realistic than the original
+orthogonal `bonus`: B becomes a *related but distinct* controversy sitting just
+under the cutoff, which is what a real pair of separately-analyzed clusters
+looks like.
+
+
+### 6.3 Fixture
 
 `scripts/incremental_seed_day1.sql` — truncates `controversies` and
 `analyses_controversies`, then inserts:
@@ -260,14 +307,16 @@ canonical.
 | bg | ids | title token | day-1 cluster | pinned |
 |----|-----|-------------|---------------|--------|
 | 100 | 1, 2, 3 | `spill` | A | ✅ analysis 1 → id 1 |
-| 100 | 4, 5 | `bonus` | B | ✅ analysis 2 → id 4 |
+| 100 | 4, 5 | `:'b_title'` (derived, §6.2) | B | ✅ analysis 2 → id 4 |
 | 100 | 6 | `layoffs` | singleton | ❌ |
 | 200 | 7, 8 | `breach` | D | ❌ |
 | 200 | 9 | `probe` | singleton | ❌ |
 | 300 | 10, 11, 12 | `recall` | F | ❌ |
 
 Both pinned clusters sit in **bg 100** — a bridge can only exist within a group,
-so the merge conflict requires it.
+so the merge conflict requires it. B's title is the derived mix expression from
+§6.2, passed in by the driver as a `psql -v` variable; it places B below the
+cutoff from A, so A and B are two clusters on day 1, not one.
 
 `scripts/incremental_seed_day2.sql` — **INSERT only**, no truncate, day-1 ids
 untouched:
@@ -275,7 +324,7 @@ untouched:
 | bg | ids | title token | expected outcome |
 |----|-----|-------------|------------------|
 | 100 | 20 | `spill` | joins pinned A (rule 2) |
-| 100 | 21 | `6*spill\|MIX\|5*bonus` | A and B stay split; 21 joins A |
+| 100 | 21 | `:'bridge_title'` (derived, §6.2) | A and B stay split; 21 joins A |
 | 100 | 22, 23 | `sanctions` | new cluster, fresh id |
 | 200 | 24 | `breach` | joins unpinned D — no guarantee, informational |
 | 400 | 30, 31 | `fresh` | new cluster in a brand-new group |
@@ -283,28 +332,35 @@ untouched:
 Covers both delta shapes in scope: new rows with new ids, and a new
 `bg_rmpm_id`.
 
-### 6.3 Driver
+### 6.4 Driver
 
 `scripts/run_incremental.sh`:
 
 1. Require `DATABASE_URL`. Start `scripts/fake_embed_server.py` unless
    `EMBED_API_BASE_URL` is already set; `trap` kills it on exit so the whole
    test is one command.
-2. `psql -f scripts/incremental_seed_day1.sql`
-3. `cd ingest && go run ./cmd/ingest -stage=all`
-4. `cd cluster && uv run python cluster.py`
-5. Snapshot: `DROP TABLE IF EXISTS incremental_day1;`
+2. `eval "$(python3 scripts/bridge_geometry.py)"` — derives the fixture geometry
+   from `SIM_THRESHOLD` / `EMBED_DIMENSIONS` (§6.2), setting `FIXTURE_B_TITLE`
+   and `FIXTURE_BRIDGE_TITLE`. On an infeasible threshold the script exits
+   non-zero with its message; the driver then sets `SKIP_BRIDGE=1`, prints a
+   prominent `SKIPPED: merge-conflict case not constructible at
+   SIM_THRESHOLD=<T>`, and substitutes a plain orthogonal token for B so the
+   rest of the fixture still runs.
+3. `psql -v b_title="$FIXTURE_B_TITLE" -f scripts/incremental_seed_day1.sql`
+4. `cd ingest && go run ./cmd/ingest -stage=all`
+5. `cd cluster && uv run python cluster.py`
+6. Snapshot: `DROP TABLE IF EXISTS incremental_day1;`
    `CREATE TABLE incremental_day1 AS SELECT id, bg_rmpm_id, cluster_id FROM controversies;`
    (dev-only, created by the driver, absent from `schema.sql`)
-6. `psql -f scripts/incremental_seed_day2.sql`
-7. Repeat steps 3–4
-8. `psql -v ON_ERROR_STOP=1 -f scripts/inspect_incremental.sql`
+7. `psql -v bridge_title="$FIXTURE_BRIDGE_TITLE" -f scripts/incremental_seed_day2.sql`
+8. Repeat steps 4–5
+9. `psql -v ON_ERROR_STOP=1 -v skip_bridge="${SKIP_BRIDGE:-0}" -f scripts/inspect_incremental.sql`
 
-Step 3 re-embeds everything on both days. That is correct and matches
+Step 4 re-embeds everything on both days. That is correct and matches
 production — the full reload is the input, and incremental embedding stays out
 of scope (§7).
 
-### 6.4 Report and invariants
+### 6.5 Report and invariants
 
 `scripts/inspect_incremental.sql` prints a readable report, then enforces the
 invariants. Informational sections:
@@ -329,6 +385,19 @@ Hard invariants, each a `DO $$ ... RAISE EXCEPTION ... $$` block so
    pinned id or greater than the day-1 maximum.
 3. **Existing invariants still hold** — `cross_group_clusters = 0` and
    `unclustered = 0`.
+4. **The bridge actually exists** (skipped when `:skip_bridge = 1`) — row 21 has
+   an edge to at least one member of pinned cluster A *and* to at least one
+   member of pinned cluster B. Without this the derivation in §6.2 could be
+   wrong — a threshold change, a drift excursion, an arithmetic slip — and the
+   merge-conflict case would pass vacuously. This is the assertion that makes
+   the derived geometry trustworthy rather than merely plausible.
+5. **The merge was actually suppressed** (same skip) — A and B are still two
+   distinct `cluster_id`s today, and the suppressed-merges section is non-empty.
+   Invariant 4 proves the conflict was constructed; this proves the pins won.
+
+Invariants 4 and 5 also cover day 1 implicitly: if the derived B had landed
+*above* the cutoff from A, the two would have been one cluster on day 1, there
+would be no pair to keep apart, and invariant 5 would fail.
 
 `scripts/README.md` gains a section documenting the run, in the style of the
 existing `inspect_*.sql` sections.
@@ -348,6 +417,12 @@ existing `inspect_*.sql` sections.
   a lot, but nothing needs it yet.
 - **Merge-conflict review table** — deferred to
   `docs/future-work/2026-08-29-merge-conflict-review.md`.
+- **Bridging at `SIM_THRESHOLD >= 0.9`.** Infeasible with a single bridge row at
+  a 3-sd margin (§6.2). A chain of intermediate rows, each within `arccos(T)` of
+  the next, generalizes to any threshold, but a long chain is exactly the shape
+  CPM Leiden tends to break apart, so whether the conflict would even arise
+  becomes emergent rather than constructed. Not worth it unless that range
+  matters.
 - **Scale-seed variant of the harness.** The 268.5k `scale_seed.sql` fixture
   would exercise the counter across 21k groups and catch scale-only problems;
   the small fixture catches correctness. Worth adding later.
@@ -360,6 +435,8 @@ existing `inspect_*.sql` sections.
 `scripts/run_incremental.sh` exits `0`. Beyond the three enforced invariants,
 read the report and confirm:
 
+- `python3 scripts/bridge_geometry.py` prints two mix expressions at the
+  configured `SIM_THRESHOLD`, and exits non-zero with a clear message at `0.9`
 - pinned cluster A gained rows 20 and 21; pinned cluster B gained nothing
 - row 21 landed in A, not B — rule 2's similarity comparison, not its tiebreak
 - the suppressed-merge section lists exactly the A/B pair
