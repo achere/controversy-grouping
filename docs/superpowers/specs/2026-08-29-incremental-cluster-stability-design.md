@@ -261,15 +261,23 @@ cutoff from A, so the bridge only has to span a narrow gap.
 shell-evalable mix expressions:
 
 ```python
-m        = 3.0 / dim**0.5            # 3 sd of the near-orthogonality drift
-cos_ab   = T - m                     # B sits just BELOW threshold from A
-cos_brdg = sqrt((1 + cos_ab) / 2)    # bridge at the midpoint angle
-if cos_brdg < T + m:
+BIAS  = 0.45                         # bridge sits at BIAS*alpha from A
+m     = 3.0 / dim**0.5               # 3 sd of the near-orthogonality drift
+cos_ab = T - m                       # B sits just BELOW threshold from A
+alpha  = acos(cos_ab)                # angle between A and B
+if cos((1 - BIAS) * alpha) < T + m:
     exit("cannot construct a bridge at SIM_THRESHOLD=%s" % T)
-alpha = acos(cos_ab)
-B      = (cos(alpha),     sin(alpha))       # weights over (spill, bonus)
-bridge = (cos(alpha / 2), sin(alpha / 2))
+B      = (cos(alpha),        sin(alpha))          # weights over (spill, bonus)
+bridge = (cos(BIAS * alpha), sin(BIAS * alpha))
 ```
+
+**`BIAS` must not be `0.5`.** At the exact midpoint the bridge is equidistant
+from A and B, so rule 2 resolves by its *tiebreak* rather than by similarity, and
+"row 21 joins A" would silently depend on A happening to draw the lower cluster
+id. `0.45` puts the bridge strictly closer to A — measured margin
+`cos(br,A) - cos(br,B)` of `0.038` at `T = 0.6` and `0.021` at `T = 0.8`, positive
+in 200/200 trials — so the comparison decides the outcome. It also buys range:
+the midpoint construction tops out at `0.8`, the biased one at `0.85`.
 
 The margin `m` is sized from the embedding dimension, not guessed: random unit
 vectors in `DIM` dimensions are only *near*-orthogonal, with `a·b` distributed
@@ -279,16 +287,17 @@ A 3-sd margin covers it.
 
 Verified against the actual embedder over 200 token pairs per threshold:
 
-| `SIM_THRESHOLD` | `cos(A,B)` — must stay **below** | worst `cos(bridge, ·)` — must clear | violations |
+| `SIM_THRESHOLD` | `cos(A,B)` — must stay **below** | worst `cos(br,A)` / `cos(br,B)` — must clear | violations |
 |---|---|---|---|
-| 0.5 | 0.423 | — | — |
-| 0.6 | 0.565 (max observed) | 0.854 | 0/200 |
-| 0.7 | 0.623 | — | — |
-| 0.8 | 0.746 (max observed) | 0.919 | 0/200 |
+| 0.5 | 0.423 | 0.873 / 0.812 | — |
+| 0.6 | 0.565 (max observed) | 0.890 / 0.825 | 0/200 |
+| 0.7 | 0.623 | 0.920 / 0.881 | — |
+| 0.8 | 0.746 (max observed) | 0.939 / 0.902 | 0/200 |
+| 0.85 | 0.773 | 0.953 / 0.930 | — |
 | 0.9 | **infeasible** — script exits | | |
 
 `0.9` is genuinely unconstructible at a 3-sd margin: B must sit below `0.9` from
-A, which puts the midpoint at `0.955`, under the `0.977` the bridge needs. The
+A, which leaves no bridge angle clearing the `0.977` both sides need. The
 script says so and the driver skips the merge-conflict rows, printing a
 prominent `SKIPPED` line (§6.4). Everything else in the harness still runs — a
 threshold outside the constructible range must not block the other invariants.
@@ -426,9 +435,16 @@ existing `inspect_*.sql` sections.
 - **Scale-seed variant of the harness.** The 268.5k `scale_seed.sql` fixture
   would exercise the counter across 21k groups and catch scale-only problems;
   the small fixture catches correctness. Worth adding later.
-- **Automated tests beyond this harness.** `assign_cluster_ids` is pure and
-  therefore unit-testable, but the project has no Python test infrastructure
-  (§13 of the main design doc) and this design does not introduce any.
+- **New test infrastructure or dependencies.** `cluster/pyproject.toml` gains
+  nothing. `assign_cluster_ids` *is* unit-tested, because it carries the entire
+  guarantee and verifying it only through a full database round-trip would be
+  poor test design — but with stdlib `unittest`, run as
+  `uv run python -m unittest`, so no dependency is added. The same applies to
+  the derived fixture geometry in `scripts/`. Everything else is verified the
+  way this repo verifies things: run the pipeline, read the SQL output.
+  (Amended 2026-08-29 while writing the implementation plan; the original text
+  ruled out automated tests entirely, which was the wrong call for a pure
+  function this load-bearing.)
 
 ## 8. Validation
 
