@@ -55,5 +55,44 @@ class TestVectorFor(unittest.TestCase):
                          vector_for("0.6*spill|MIX|0.8*bonus"))
 
 
+from bridge_geometry import BIAS, derive
+
+
+class TestDerive(unittest.TestCase):
+
+    def test_infeasible_threshold_returns_none(self):
+        self.assertIsNone(derive(0.9, 1536))
+
+    def test_bias_is_not_the_midpoint(self):
+        """A midpoint bridge is equidistant, so rule 2 would hit its tiebreak."""
+        self.assertNotEqual(BIAS, 0.5)
+
+    def test_b_sits_below_the_cutoff_so_a_and_b_are_two_clusters_on_day_one(self):
+        for t in (0.5, 0.6, 0.7, 0.8):
+            with self.subTest(threshold=t):
+                self.assertLess(derive(t, 1536)["cos_ab"], t)
+
+    def test_geometry_holds_against_the_real_embedder(self):
+        """The whole point: both bridge edges must exist, A and B must not link,
+        and the bridge must be strictly closer to A so rule 2 is decisive."""
+        for t in (0.5, 0.6, 0.7, 0.8):
+            with self.subTest(threshold=t):
+                d = derive(t, 1536)
+                a = vector_for("spill")
+                b = vector_for(d["b_title"])
+                br = vector_for(d["bridge_title"])
+                self.assertLess(dot(a, b), t, "A and B must not link on day 1")
+                self.assertGreaterEqual(dot(br, a), t, "bridge->A edge must exist")
+                self.assertGreaterEqual(dot(br, b), t, "bridge->B edge must exist")
+                self.assertGreater(dot(br, a), dot(br, b), "bridge must favour A")
+
+    def test_titles_are_mix_expressions_over_the_fixture_tokens(self):
+        d = derive(0.6, 1536)
+        for title in (d["b_title"], d["bridge_title"]):
+            self.assertIn("|MIX|", title)
+            self.assertIn("spill", title)
+            self.assertIn("bonus", title)
+
+
 if __name__ == "__main__":
     unittest.main()
