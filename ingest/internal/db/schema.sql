@@ -16,6 +16,10 @@ ALTER TABLE controversies ADD COLUMN IF NOT EXISTS bg_rmpm_name TEXT;
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS run_id BIGINT;
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS cohesion_score REAL;
 ALTER TABLE controversies ADD COLUMN IF NOT EXISTS centroid_similarity REAL;
+-- Set when this row's Leiden community touches a pinned cluster it was NOT
+-- placed into: the pinned cluster it is most similar to, for analyst review.
+-- Never auto-applied — pinned clusters only grow via an explicit pin.
+ALTER TABLE controversies ADD COLUMN IF NOT EXISTS candidate_cluster_id BIGINT;
 
 -- Source table. In production this already exists, so CREATE is a no-op;
 -- locally it bootstraps the table. A controversy listed here is "pinned": the
@@ -59,6 +63,7 @@ CREATE TABLE IF NOT EXISTS controversy_clusters (
 );
 ALTER TABLE controversy_clusters ADD COLUMN IF NOT EXISTS cohesion_score REAL;
 ALTER TABLE controversy_clusters ADD COLUMN IF NOT EXISTS centroid_similarity REAL;
+ALTER TABLE controversy_clusters ADD COLUMN IF NOT EXISTS candidate_cluster_id BIGINT;
 
 CREATE TABLE IF NOT EXISTS pipeline_runs (
     run_id            BIGINT PRIMARY KEY,

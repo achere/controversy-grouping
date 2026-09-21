@@ -42,23 +42,33 @@ For every pinned cluster `P`, after the next run:
 
 1. `P`'s `cluster_id` value is unchanged, and
 2. every still-existing day-1 member of `P` is still in `P`, and
-3. new controversies **may** join `P`.
+3. no other controversy joins `P`.
 
-A pinned cluster can only **grow**. It never splits, never reshuffles, never
-gets relabelled.
+A pinned cluster is **static**: its membership changes only when an analyst
+explicitly pins another controversy to it. It never grows automatically,
+never splits, never reshuffles, never gets relabelled.
 
-Nothing is guaranteed for unpinned clusters. Their ids and membership churn
-freely, run to run — the deliberate trade that keeps this cheap.
+A controversy whose Leiden community touches a pinned cluster but isn't
+itself pinned still gets its own (fresh) cluster id, same as any other
+unpinned row — it just also carries a `candidate_cluster_id` pointing at the
+pinned cluster it's most similar to, for an analyst to review and pin
+explicitly if it belongs there. This is a passive annotation only; nothing
+reads or acts on it automatically.
+
+Nothing else is guaranteed for unpinned clusters. Their ids and membership
+churn freely, run to run — the deliberate trade that keeps this cheap.
 
 ### Merge conflicts
 
 New data can bridge two separately-pinned clusters `P` and `Q` into one Leiden
 community. They cannot both keep their id, so **the pins win and the clusters
-stay split**. The bridging rows attach to whichever of `P`/`Q` they are most
-similar to. This happens silently — no record is kept that a merge was
-suppressed.
+stay split**. A bridging row is unpinned, so — like any other unpinned row —
+it gets its own fresh id and a `candidate_cluster_id` naming whichever of
+`P`/`Q` it is most similar to; that still doesn't say a *merge* of `P` and `Q`
+was suppressed, only that this one row is near one of them.
 
-Recording suppressed merges for analyst review is deliberately deferred; see
+Recording that `P` and `Q` themselves were bridged (as opposed to a single
+row's candidate pinned cluster) is deliberately deferred; see
 `docs/future-work/2026-08-29-merge-conflict-review.md`.
 
 ## 3. Schema
@@ -83,10 +93,24 @@ CREATE INDEX IF NOT EXISTS idx_ac_controversy ON analyses_controversies (controv
 > both. If it carries a surrogate key or extra columns, only the `CREATE` here
 > changes — every query below reads `controversy_id` alone.
 
-No other schema change. Prior state is read from `controversies.cluster_id`
-**before** `cluster.py` resets it — that column already holds the last completed
-run's assignment, so no history table and no retention policy are needed.
-`controversy_clusters` continues to be truncated each run.
+Prior state is read from `controversies.cluster_id` **before** `cluster.py`
+resets it — that column already holds the last completed run's assignment, so
+no history table and no retention policy are needed. `controversy_clusters`
+continues to be truncated each run.
+
+One column added to both `controversies` and `controversy_clusters`, alongside
+the existing `cohesion_score`/`centroid_similarity` pair and following the same
+pattern (computed in Python, written through the staging table, reset to
+`NULL` on every run):
+
+```sql
+ALTER TABLE controversies ADD COLUMN IF NOT EXISTS candidate_cluster_id BIGINT;
+ALTER TABLE controversy_clusters ADD COLUMN IF NOT EXISTS candidate_cluster_id BIGINT;
+```
+
+`candidate_cluster_id` is a passive annotation: the pinned cluster an unpinned
+row's Leiden community is closest to, for an analyst to review — never acted
+on automatically.
 
 ## 4. `cluster/stability.py` — the assignment rule
 
@@ -109,7 +133,10 @@ def assign_cluster_ids(vids, membership, edges, prior, pinned_clusters, next_id)
     pinned_clusters set[int]   — previous cluster_ids that contain a pinned row
     next_id         int        — next free global cluster id
 
-    Returns (labels, next_id) where labels is list[int] index-aligned with vids.
+    Returns (labels, next_id, candidates). labels is list[int] index-aligned
+    with vids. candidates is dict[controversy_id, cluster_id]: for an unpinned
+    vertex whose community touches a pinned cluster, the pinned cluster it is
+    most similar to — a suggestion only, never assigned.
     """
 ```
 
@@ -122,29 +149,32 @@ Per vertex `v`, in this order:
    its id, *and* its day-1 co-members cannot be split off — if Leiden scattered
    `P` across several communities, every member is forced back to `P` regardless.
 
-2. **Otherwise, `v`'s Leiden community contains members of one or more pinned
-   clusters** → the one `v` is most similar to: the highest **mean weight of
-   `v`'s edges into that cluster's members**. Ties break to the **lowest
-   `cluster_id`**. A vertex with no edge into any of them (reachable only
-   indirectly within the community) scores `0` against all and falls to the
-   tiebreak.
+2. **Otherwise** → a fresh id from `next_id`, shared with every other
+   not-yet-labelled vertex in the same community; `next_id += 1` per community.
+   This applies even when the community touches one or more pinned clusters —
+   a pinned cluster's membership never changes except through rule 1, so it
+   never grows.
 
-   This is how new controversies join existing clusters.
+   If `v`'s community *does* touch one or more pinned clusters, `v` also gets
+   a `candidates[v]` entry: the one `v` is most similar to, by the highest
+   **mean weight of `v`'s edges into that cluster's members**. Ties break to
+   the **lowest `cluster_id`**. A vertex with no edge into any of them
+   (reachable only indirectly within the community) scores `0` against all and
+   falls to the tiebreak. This is purely informational — it does not change
+   `v`'s label.
 
-3. **Otherwise** → a fresh id from `next_id`, shared with every other rule-3
-   vertex in the same community; `next_id += 1` per community.
-
-The merge conflict of §2 falls out of rules 1 and 2 with no special case: a
-bridged community holds members of both `P` and `Q`, so each keeps its own label
-by rule 1, and the bridging rows attach by rule 2.
+The merge conflict of §2 falls out of rule 1 with no special case: a bridged
+community holds members of both `P` and `Q`, so each keeps its own label by
+rule 1; the bridging rows get a fresh id of their own, plus a candidate
+pointing at whichever of `P`/`Q` they're closer to.
 
 ### Determinism
 
 - Groups are iterated `ORDER BY bg_rmpm_id` (today's `SELECT DISTINCT` is
   unordered, so *new*-cluster ids vary between runs over identical data). The
   harness cannot assert anything about new ids without this.
-- Vertices are iterated in `vids` order; the tiebreak in rule 2 is by lowest
-  `cluster_id`. Both make the pass reproducible.
+- Vertices are iterated in `vids` order; the tiebreak in the candidate
+  computation is by lowest `cluster_id`. Both make the pass reproducible.
 
 ### Group membership is assumed immutable
 
@@ -154,7 +184,7 @@ prior cluster into a second group and break the `cross_group_clusters = 0`
 invariant. The full reload preserves ids and their group, so this is assumed not
 to happen; `pinned_clusters` is loaded per group from rows *currently* in that
 group, so a moved row's prior cluster is simply not pinned in its new group and
-falls through to rules 2/3. No cross-group cluster can result.
+falls through to rule 2. No cross-group cluster can result.
 
 ### Global uniqueness
 
@@ -199,7 +229,12 @@ WHERE c.cluster_id IS NOT NULL;
 ```
 
 On a first-ever run both are empty, `pinned_clusters` is empty, every vertex
-falls to rule 3, and the behavior is identical to today's.
+falls to rule 2 with no candidate, and the behavior is identical to today's.
+
+**Writing `candidate_cluster_id`.** `assign_cluster_ids`'s third return value
+is threaded into the same `controversy_clusters` insert and the same
+reset/swap `UPDATE`s as `cohesion_score`/`centroid_similarity`, defaulting to
+`NULL` for every vertex not present in `candidates`.
 
 ## 6. Test harness
 
@@ -375,12 +410,14 @@ of scope (§7).
 invariants. Informational sections:
 
 - **Pinned clusters, before and after** — `cluster_id`, day-1 size, today's
-  size, rows gained.
-- **Where each new row landed** — id, `bg_rmpm_id`, `cluster_id`, and whether
-  that cluster is a preserved pinned one or newly minted.
-- **Suppressed merges** — pairs of *pinned* clusters joined by a strong edge
-  today, i.e. merges the pins refused. The post-hoc read of §2's silent branch,
-  built like `[D]` in `inspect_clusters.sql`.
+  size, rows gained (must be `0`: pinned clusters are static).
+- **Where each new row landed** — id, `bg_rmpm_id`, `cluster_id`,
+  `candidate_cluster_id`, and whether it landed in a fresh cluster with or
+  without a pinned candidate.
+- **Suppressed merges** — rows whose edges reach into members of two distinct
+  pinned clusters without joining either, i.e. merges the pins refused. Since
+  a bridging row no longer joins any pinned cluster, the signal is read off
+  its edges directly rather than off which cluster it landed in.
 - **Unpinned churn** — count of unpinned day-1 rows whose `cluster_id` changed.
   Expected to be large; it documents the cost of the trade.
 
@@ -388,8 +425,11 @@ Hard invariants, each a `DO $$ ... RAISE EXCEPTION ... $$` block so
 `psql -v ON_ERROR_STOP=1` exits non-zero and the driver's status propagates:
 
 1. **Pinned stability** — no row whose day-1 `cluster_id` was pinned has a
-   different `cluster_id` today. Covers the whole guarantee: id preserved *and*
+   different `cluster_id` today. Covers half the guarantee: id preserved *and*
    co-members not split off.
+1b. **Pinned clusters are static** — no row absent from day 1 now carries a
+   pinned `cluster_id`. Covers the other half: nothing joins a pinned cluster
+   the algorithm didn't put there on day 1.
 2. **No id reuse** — every `cluster_id` present today is either a preserved
    pinned id or greater than the day-1 maximum.
 3. **Existing invariants still hold** — `cross_group_clusters = 0` and

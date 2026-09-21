@@ -114,7 +114,7 @@ def main():
             # Map Leiden's communities onto final cluster ids, preserving any
             # cluster an analysis has pinned. Must happen before cohesion below:
             # cohesion is about the FINAL cluster, not Leiden's raw community.
-            labels, next_cluster_id = assign_cluster_ids(
+            labels, next_cluster_id, candidates = assign_cluster_ids(
                 vids, partition.membership, edges, prior,
                 pinned_by_bg.get(bg, set()), next_cluster_id)
 
@@ -137,13 +137,15 @@ def main():
                 # true singletons, and nodes whose edges all leave the cluster.
                 cohesion = (same_cluster_weight[vi] / same_cluster_count[vi]
                             if same_cluster_count[vi] else None)
-                rows.append((vids[vi], labels[vi], run_id, cohesion))
+                rows.append((vids[vi], labels[vi], run_id, cohesion,
+                             candidates.get(vids[vi])))
 
             with conn.cursor() as cur:
                 cur.executemany(
                     "INSERT INTO controversy_clusters "
-                    "(controversy_id, cluster_id, run_id, cohesion_score) "
-                    "VALUES (%s, %s, %s, %s)", rows)
+                    "(controversy_id, cluster_id, run_id, cohesion_score, "
+                    "candidate_cluster_id) "
+                    "VALUES (%s, %s, %s, %s, %s)", rows)
 
         # Cluster-centroid similarity, computed once over the whole run (not
         # per group): avg(embedding) grouped by cluster_id, then each member's
@@ -169,12 +171,14 @@ def main():
         # collide with a fresh cluster.
         conn.execute(
             "UPDATE controversies SET cluster_id = NULL, run_id = NULL, "
-            "cohesion_score = NULL, centroid_similarity = NULL")
+            "cohesion_score = NULL, centroid_similarity = NULL, "
+            "candidate_cluster_id = NULL")
 
         # Atomic swap into the source table.
         conn.execute(
             "UPDATE controversies c SET cluster_id = cc.cluster_id, run_id = cc.run_id, "
-            "cohesion_score = cc.cohesion_score, centroid_similarity = cc.centroid_similarity "
+            "cohesion_score = cc.cohesion_score, centroid_similarity = cc.centroid_similarity, "
+            "candidate_cluster_id = cc.candidate_cluster_id "
             "FROM controversy_clusters cc "
             "WHERE cc.controversy_id = c.id AND cc.run_id = %s", (run_id,))
 

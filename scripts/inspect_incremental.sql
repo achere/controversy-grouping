@@ -3,7 +3,7 @@
 -- Run via scripts/run_incremental.sh. Do NOT run in production.
 \pset pager off
 
-\echo '=== [1] Pinned clusters: before and after (must only GROW) ==='
+\echo '=== [1] Pinned clusters: before and after (must be static: rows_gained = 0) ==='
 WITH pinned AS (
     SELECT DISTINCT d.cluster_id
     FROM incremental_day1 d
@@ -17,37 +17,54 @@ SELECT p.cluster_id,
           AND c.id NOT IN (SELECT id FROM incremental_day1))                       AS rows_gained
 FROM pinned p ORDER BY p.cluster_id;
 
-\echo '=== [2] Where each new row landed ==='
+\echo '=== [2] Where each new row landed (and its candidate pinned cluster, if any) ==='
 WITH pinned AS (
     SELECT DISTINCT d.cluster_id
     FROM incremental_day1 d
     JOIN analyses_controversies ac ON ac.controversy_id = d.id
     WHERE d.cluster_id IS NOT NULL
 )
-SELECT c.id, c.bg_rmpm_id, c.title, c.cluster_id,
+SELECT c.id, c.bg_rmpm_id, c.title, c.cluster_id, c.candidate_cluster_id,
        CASE WHEN c.cluster_id IN (SELECT cluster_id FROM pinned)
-            THEN 'joined pinned cluster' ELSE 'new cluster' END AS landed_in
+            THEN 'IMPOSSIBLE: landed in a pinned cluster'
+            WHEN c.candidate_cluster_id IS NOT NULL
+            THEN 'new cluster, candidate for pinned cluster ' || c.candidate_cluster_id
+            ELSE 'new cluster' END AS landed_in
 FROM controversies c
 WHERE c.id NOT IN (SELECT id FROM incremental_day1)
 ORDER BY c.id;
 
-\echo '=== [3] Suppressed merges: pinned clusters a strong edge says are one ==='
+\echo '=== [3] Suppressed merges: a row with edges into two different pinned clusters ==='
+-- A direct edge between two pinned clusters' own members would only ever be a
+-- same-cluster edge (I1) or never happen (pins never merge), so the signal now
+-- is indirect: some row's edges reach into members of two distinct pinned
+-- clusters, without ever joining either -- exactly the case candidate_cluster_id
+-- flags for its single best match, generalized to both sides of a bridge.
 WITH pinned AS (
     SELECT DISTINCT d.cluster_id
     FROM incremental_day1 d
     JOIN analyses_controversies ac ON ac.controversy_id = d.id
     WHERE d.cluster_id IS NOT NULL
+),
+touches AS (
+    SELECT e.src_id AS bridge_id, cd.cluster_id AS pinned_cluster, e.weight
+    FROM controversy_edges e
+    JOIN controversies cd ON cd.id = e.dst_id
+    WHERE cd.cluster_id IN (SELECT cluster_id FROM pinned)
+    UNION ALL
+    SELECT e.dst_id AS bridge_id, cs.cluster_id AS pinned_cluster, e.weight
+    FROM controversy_edges e
+    JOIN controversies cs ON cs.id = e.src_id
+    WHERE cs.cluster_id IN (SELECT cluster_id FROM pinned)
 )
-SELECT LEAST(cs.cluster_id, cd.cluster_id)    AS lo_cluster_id,
-       GREATEST(cs.cluster_id, cd.cluster_id) AS hi_cluster_id,
-       max(e.weight)                          AS strongest_bridge
-FROM controversy_edges e
-JOIN controversies cs ON cs.id = e.src_id
-JOIN controversies cd ON cd.id = e.dst_id
-WHERE cs.cluster_id <> cd.cluster_id
-  AND cs.cluster_id IN (SELECT cluster_id FROM pinned)
-  AND cd.cluster_id IN (SELECT cluster_id FROM pinned)
-GROUP BY 1, 2 ORDER BY 3 DESC;
+SELECT bridge_id,
+       LEAST(min(pinned_cluster), max(pinned_cluster))    AS lo_cluster_id,
+       GREATEST(min(pinned_cluster), max(pinned_cluster)) AS hi_cluster_id,
+       max(weight)                                        AS strongest_bridge
+FROM touches
+GROUP BY bridge_id
+HAVING count(DISTINCT pinned_cluster) > 1
+ORDER BY 4 DESC;
 
 \echo '=== [4] Unpinned churn (expected to be large; documents the trade) ==='
 WITH pinned AS (
@@ -89,6 +106,24 @@ BEGIN
       AND c.cluster_id IS DISTINCT FROM d.cluster_id;
     IF n > 0 THEN
         RAISE EXCEPTION '[I1] % row(s) left their pinned cluster', n;
+    END IF;
+END $$;
+
+-- [I1b] Pinned clusters are static: no row absent from day 1 (i.e. not already
+-- a member) has since been assigned into a pinned cluster_id. Growth would
+-- otherwise be invisible -- I1 only checks that day-1 members stayed put.
+DO $$
+DECLARE n bigint;
+BEGIN
+    SELECT count(*) INTO n
+    FROM controversies c
+    WHERE c.cluster_id IN (
+        SELECT DISTINCT d.cluster_id FROM incremental_day1 d
+        JOIN analyses_controversies ac ON ac.controversy_id = d.id
+        WHERE d.cluster_id IS NOT NULL)
+      AND c.id NOT IN (SELECT id FROM incremental_day1);
+    IF n > 0 THEN
+        RAISE EXCEPTION '[I1b] % row(s) not present on day 1 were assigned into a pinned cluster', n;
     END IF;
 END $$;
 
@@ -175,13 +210,27 @@ BEGIN
     IF a_cluster = b_cluster THEN
         RAISE EXCEPTION '[I5] pinned clusters A and B were merged into %', a_cluster;
     END IF;
-    SELECT count(*) INTO bridges FROM controversy_edges e
-    JOIN controversies cs ON cs.id = e.src_id
-    JOIN controversies cd ON cd.id = e.dst_id
-    WHERE (cs.cluster_id, cd.cluster_id) IN ((a_cluster, b_cluster), (b_cluster, a_cluster));
+    -- Row 21 (the bridge) never joins A or B now (pinned clusters are static),
+    -- so the suppressed-merge signal is its edges reaching into both today's
+    -- A and B, same check as I4 but against today's (post-pin-stability)
+    -- cluster ids rather than day-1's.
+    SELECT count(*) INTO bridges
+    FROM controversy_edges e
+    JOIN controversies d
+      ON d.id = CASE WHEN e.src_id = 21 THEN e.dst_id ELSE e.src_id END
+    WHERE 21 IN (e.src_id, e.dst_id) AND d.cluster_id = a_cluster;
     IF bridges = 0 THEN
-        RAISE EXCEPTION '[I5] no edge connects pinned clusters A and B, so no '
-                        'merge was ever suppressed';
+        RAISE EXCEPTION '[I5] bridge row 21 has no edge into pinned cluster A '
+                        'today, so no merge was ever suppressed';
+    END IF;
+    SELECT count(*) INTO bridges
+    FROM controversy_edges e
+    JOIN controversies d
+      ON d.id = CASE WHEN e.src_id = 21 THEN e.dst_id ELSE e.src_id END
+    WHERE 21 IN (e.src_id, e.dst_id) AND d.cluster_id = b_cluster;
+    IF bridges = 0 THEN
+        RAISE EXCEPTION '[I5] bridge row 21 has no edge into pinned cluster B '
+                        'today, so no merge was ever suppressed';
     END IF;
 END $$;
 

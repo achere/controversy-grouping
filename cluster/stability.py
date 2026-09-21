@@ -17,7 +17,12 @@ def assign_cluster_ids(vids, membership, edges, prior, pinned_clusters, next_id)
                                  "Group membership is assumed immutable")
     next_id         int        — next free global cluster id
 
-    Returns (labels, next_id); labels is index-aligned with vids.
+    Returns (labels, next_id, candidates). labels is index-aligned with vids.
+    candidates is dict[controversy_id, cluster_id]: for a not-pinned vertex
+    whose community touches one or more pinned clusters, the pinned cluster
+    it is most similar to — a suggestion for analyst review, never assigned
+    automatically. A pinned cluster's membership changes only via an
+    explicit pin; this pass never grows one.
     """
     index = {v: i for i, v in enumerate(vids)}
     labels = [None] * len(vids)
@@ -36,7 +41,8 @@ def assign_cluster_ids(vids, membership, edges, prior, pinned_clusters, next_id)
             comm_pinned.setdefault(comm, set()).add(labels[i])
 
     # For each not-yet-labelled vertex, accumulate (sum, count) of its edge
-    # weights into each pinned cluster, so rule 2 can compare means.
+    # weights into each pinned cluster, so the candidate suggestion below can
+    # compare means.
     into = {}
     for s, d, w in edges:
         si, di = index[s], index[d]
@@ -47,14 +53,19 @@ def assign_cluster_ids(vids, membership, edges, prior, pinned_clusters, next_id)
                 acc[0] += fw
                 acc[1] += 1
 
-    # Rules 2 and 3. Iterating vids in order keeps fresh-id assignment
+    # Rule 2 (now a suggestion, not an assignment) and Rule 3. Every
+    # not-yet-labelled vertex gets a fresh id, one per community — including
+    # ones whose community touches a pinned cluster, so pinned clusters never
+    # grow silently. Iterating vids in order keeps fresh-id assignment
     # reproducible across runs over identical data.
+    candidates = {}
     comm_fresh = {}
     for i, comm in enumerate(membership):
         if labels[i] is not None:
             continue
-        candidates = comm_pinned.get(comm)
-        if candidates:
+
+        near = comm_pinned.get(comm)
+        if near:
             scores = into.get(i, {})
 
             def rank(cluster_id, scores=scores):
@@ -63,11 +74,11 @@ def assign_cluster_ids(vids, membership, edges, prior, pinned_clusters, next_id)
                 # Highest mean first; ties to the lowest cluster id.
                 return (-mean, cluster_id)
 
-            labels[i] = min(candidates, key=rank)
-        else:
-            if comm not in comm_fresh:
-                comm_fresh[comm] = next_id
-                next_id += 1
-            labels[i] = comm_fresh[comm]
+            candidates[vids[i]] = min(near, key=rank)
 
-    return labels, next_id
+        if comm not in comm_fresh:
+            comm_fresh[comm] = next_id
+            next_id += 1
+        labels[i] = comm_fresh[comm]
+
+    return labels, next_id, candidates
