@@ -28,10 +28,13 @@ def preflight(url, bg):
 
 
 def reset(url, bg):
+    """Clear cluster state before a run. Returns the newest pipeline_runs.run_id
+    (None if there is none) so the caller can avoid minting a colliding one."""
     with psycopg.connect(url) as conn:
         _check(conn, bg)
         conn.execute("UPDATE controversies SET cluster_id = NULL")
         conn.execute("TRUNCATE analyses_controversies")
+        return conn.execute("SELECT MAX(run_id) FROM pipeline_runs").fetchone()[0]
 
 
 def export_clusters(url, bg):

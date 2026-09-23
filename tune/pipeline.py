@@ -3,6 +3,7 @@ and cluster stages with the run's env, export the assignment. Invocation
 mirrors scripts/run_incremental.sh."""
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import tuning_db
@@ -28,9 +29,20 @@ def pipeline_env(base, env, url, managed):
     return out
 
 
+def seconds_until_fresh_run_id(max_run_id, now):
+    """How long to wait before starting ingest. ingest mints run_id as
+    time.Now().Unix(), so a stage started in the same second as the newest
+    pipeline_runs row (prepare.sh's embed, or a fast previous run) collides on
+    the primary key."""
+    if max_run_id is None:
+        return 0
+    return max(0, max_run_id + 1 - now)
+
+
 def make_pipeline(url, bg, managed):
     def run(env, rd):
-        tuning_db.reset(url, bg)
+        max_run_id = tuning_db.reset(url, bg)
+        time.sleep(seconds_until_fresh_run_id(max_run_id, time.time()))
         full = pipeline_env(os.environ, env, url, managed)
         log_path = rd / "pipeline.log"
         with open(log_path, "w") as log:
