@@ -79,6 +79,13 @@ class Evaluator:
                 os.killpg(self.proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            except PermissionError:
+                # macOS: EPERM while the group's leader is mid-exit (e.g. it
+                # just wrote STOP). Fall back to the leader itself.
+                try:
+                    self.proc.kill()
+                except ProcessLookupError:
+                    pass
             self.proc.wait()
         if not self.log.closed:
             self.log.close()

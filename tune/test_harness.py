@@ -196,6 +196,26 @@ class TestHarness(unittest.TestCase):
         run_to_end(d, fake_pipeline([]))
         self.assertIn("timed out", (d / "STOP").read_text())
 
+    def test_kill_survives_eperm_from_an_exiting_process_group(self):
+        """An evaluator that just wrote STOP is mid-exit when finish() kills it;
+        on macOS killpg then raises EPERM. kill() must fall back to the leader
+        and reap it rather than crash finish() (no best.json, no report)."""
+        import harness
+        d = make(cmd=[sys.executable, "-c", "import time; time.sleep(30)"]); seed(d)
+        h = Harness(d, fake_pipeline([]), poll_s=0.01)
+        h.run_one(1)
+        ev = harness.Evaluator(d, h.cfg, 1)
+        real = harness.os.killpg
+
+        def eperm(pid, sig):
+            raise PermissionError(1, "Operation not permitted")
+        harness.os.killpg = eperm
+        try:
+            ev.kill()
+        finally:
+            harness.os.killpg = real
+        self.assertIsNotNone(ev.proc.returncode)
+
     def test_budget_stop(self):
         d = make(max_runs=1); seed(d)
         run_to_end(d, fake_pipeline([]))
