@@ -1,7 +1,7 @@
 # Parameter-Tuning Harness — Design
 
 **Date:** 2026-09-23
-**Status:** Draft — awaiting review
+**Status:** Approved
 
 ## 1. Problem
 
@@ -81,6 +81,9 @@ crash recovery trivial (§6.1).
 | `tune/llm/claude.sh` | LLM backend: headless `claude -p`, no tools | prompt on stdin → reply on stdout |
 | `tune/llm/pi.sh` | LLM backend: headless `pi -p`, no tools | prompt on stdin → reply on stdout |
 | `tune/summarize.py` | Turn `reviews.jsonl` + run history into `report.md` (prose via `$LLM`) | session dir → `report.md` |
+
+> **As built:** `build_prompt.py` and `apply_response.py` live flat in `tune/`
+> (not `tune/evaluator/`) so they import `session`/`score` without path hacks.
 
 `tune/` is a new top-level directory with its own `pyproject.toml` / `uv.lock`
 (matching `cluster/`). It invokes the existing `ingest` binary and
@@ -192,6 +195,10 @@ that produced it.
 ## 5. Evaluators
 
 ### Shared core
+
+> **As built:** the harness writes `<session>/controversies.jsonl` (id, title,
+> body) from the tuning DB once, at startup. `build_prompt.py` and
+> `summarize.py` read that file and never connect to a database.
 
 The LLM is text-in / JSON-out, **with no tools and no repo access**, so the two
 backends differ only in CLI invocation.
