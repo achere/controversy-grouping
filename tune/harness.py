@@ -191,3 +191,29 @@ class Harness:
                            cwd=REPO, env=_evaluator_env(self.cfg))
         if r.returncode != 0:
             print("summarize.py failed; best.json is still valid", file=sys.stderr)
+
+
+def main():
+    import pipeline
+    import tuning_db
+
+    if len(sys.argv) != 2:
+        sys.exit("usage: harness.py <session_dir>")
+    session = Path(sys.argv[1]).resolve()
+    cfg = s.load_config(session)
+    url = os.environ.get(cfg["tuning_database_url_env"])
+    if not url:
+        sys.exit(f"{cfg['tuning_database_url_env']} is required")
+    try:
+        tuning_db.preflight(url, cfg["bg_rmpm_id"])
+    except tuning_db.PreflightError as e:
+        sys.exit(f"preflight: {e}")
+    texts = session / s.TEXTS
+    if not texts.exists():
+        tuning_db.snapshot_texts(url, cfg["bg_rmpm_id"], texts)
+    managed = {*cfg["bounds"], *cfg["fixed"]}
+    Harness(session, pipeline.make_pipeline(url, cfg["bg_rmpm_id"], managed)).run()
+
+
+if __name__ == "__main__":
+    main()
