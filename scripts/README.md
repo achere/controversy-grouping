@@ -17,6 +17,8 @@ Neither file writes to the database.
   cd ingest   && go run ./cmd/ingest -stage=all    # embed + graph (+ schema)
   cd ../cluster && uv run python cluster.py         # Leiden clustering (needed for inspect_clusters.sql)
   ```
+  Embedding is incremental: a re-run embeds only new or changed rows. Pass
+  `-reembed` to truncate and re-embed everything.
 - `psql` on PATH and a DSN in `DATABASE_URL`:
   ```bash
   export DATABASE_URL='postgres://postgres:postgres@localhost:5432/controversies?sslmode=disable'

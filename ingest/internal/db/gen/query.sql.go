@@ -63,11 +63,28 @@ func (q *Queries) CountEdges(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const deleteOrphanEmbeddings = `-- name: DeleteOrphanEmbeddings :execrows
+DELETE FROM controversy_embeddings e
+WHERE NOT EXISTS (SELECT 1 FROM controversies c WHERE c.id = e.controversy_id)
+`
+
+func (q *Queries) DeleteOrphanEmbeddings(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrphanEmbeddings)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listControversiesAfter = `-- name: ListControversiesAfter :many
-SELECT id, bg_rmpm_id, title, body, COALESCE(bg_rmpm_name, '')::text AS bg_rmpm_name
-FROM controversies
-WHERE id > $1
-ORDER BY id
+SELECT c.id, c.bg_rmpm_id, c.title, c.body,
+       COALESCE(c.bg_rmpm_name, '')::text AS bg_rmpm_name,
+       COALESCE(e.content_hash, '')::text AS existing_hash,
+       COALESCE(e.bg_rmpm_id, 0)::bigint AS existing_bg_rmpm_id
+FROM controversies c
+LEFT JOIN controversy_embeddings e ON e.controversy_id = c.id
+WHERE c.id > $1
+ORDER BY c.id
 LIMIT $2
 `
 
@@ -77,15 +94,20 @@ type ListControversiesAfterParams struct {
 }
 
 type ListControversiesAfterRow struct {
-	ID         int64
-	BgRmpmID   int64
-	Title      string
-	Body       string
-	BgRmpmName string
+	ID               int64
+	BgRmpmID         int64
+	Title            string
+	Body             string
+	BgRmpmName       string
+	ExistingHash     string
+	ExistingBgRmpmID int64
 }
 
 // COALESCE pins bg_rmpm_name to a non-null string regardless of the prod
 // column's nullability, so sqlc generates `string` (not pgtype.Text).
+// existing_* describe the stored embedding, if any. A missing one yields hash
+// ”, which never equals a real hex digest, so its bg placeholder 0 never
+// matters.
 func (q *Queries) ListControversiesAfter(ctx context.Context, arg ListControversiesAfterParams) ([]ListControversiesAfterRow, error) {
 	rows, err := q.db.Query(ctx, listControversiesAfter, arg.ID, arg.Limit)
 	if err != nil {
@@ -101,6 +123,8 @@ func (q *Queries) ListControversiesAfter(ctx context.Context, arg ListControvers
 			&i.Title,
 			&i.Body,
 			&i.BgRmpmName,
+			&i.ExistingHash,
+			&i.ExistingBgRmpmID,
 		); err != nil {
 			return nil, err
 		}

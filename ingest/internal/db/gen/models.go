@@ -9,20 +9,31 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+type AnalysesControversy struct {
+	AnalysisID    int64
+	ControversyID int64
+}
+
 type Controversy struct {
-	ID         int64
-	BgRmpmID   int64
-	Title      string
-	Body       string
-	ClusterID  pgtype.Int8
-	BgRmpmName pgtype.Text
-	RunID      pgtype.Int8
+	ID                 int64
+	BgRmpmID           int64
+	Title              string
+	Body               string
+	ClusterID          pgtype.Int8
+	BgRmpmName         pgtype.Text
+	RunID              pgtype.Int8
+	CohesionScore      pgtype.Float4
+	CentroidSimilarity pgtype.Float4
+	CandidateClusterID pgtype.Int8
 }
 
 type ControversyCluster struct {
-	ControversyID int64
-	ClusterID     int64
-	RunID         int64
+	ControversyID      int64
+	ClusterID          int64
+	RunID              int64
+	CohesionScore      pgtype.Float4
+	CentroidSimilarity pgtype.Float4
+	CandidateClusterID pgtype.Int8
 }
 
 type ControversyEdge struct {

@@ -19,6 +19,7 @@ import (
 
 func main() {
 	stage := flag.String("stage", "all", "stage to run: all|schema|embed|graph")
+	reembed := flag.Bool("reembed", false, "truncate embeddings and re-embed every row (embed stage only)")
 	flag.Parse()
 
 	switch *stage {
@@ -67,7 +68,7 @@ func main() {
 	log.Printf("run %d started", runID)
 
 	if *stage == "all" || *stage == "embed" {
-		if err := embed.RunEmbedding(ctx, pool, cfg); err != nil {
+		if err := embed.RunEmbedding(ctx, pool, cfg, *reembed); err != nil {
 			log.Fatalf("embedding: %v", err)
 		}
 	}

@@ -7,18 +7,34 @@ TRUNCATE controversy_edges;
 -- name: TruncateClusters :exec
 TRUNCATE controversy_clusters;
 
+-- name: DeleteOrphanEmbeddings :execrows
+DELETE FROM controversy_embeddings e
+WHERE NOT EXISTS (SELECT 1 FROM controversies c WHERE c.id = e.controversy_id);
+
 -- name: ListControversiesAfter :many
 -- COALESCE pins bg_rmpm_name to a non-null string regardless of the prod
 -- column's nullability, so sqlc generates `string` (not pgtype.Text).
-SELECT id, bg_rmpm_id, title, body, COALESCE(bg_rmpm_name, '')::text AS bg_rmpm_name
-FROM controversies
-WHERE id > $1
-ORDER BY id
+-- existing_* describe the stored embedding, if any. A missing one yields hash
+-- '', which never equals a real hex digest, so its bg placeholder 0 never
+-- matters.
+SELECT c.id, c.bg_rmpm_id, c.title, c.body,
+       COALESCE(c.bg_rmpm_name, '')::text AS bg_rmpm_name,
+       COALESCE(e.content_hash, '')::text AS existing_hash,
+       COALESCE(e.bg_rmpm_id, 0)::bigint AS existing_bg_rmpm_id
+FROM controversies c
+LEFT JOIN controversy_embeddings e ON e.controversy_id = c.id
+WHERE c.id > $1
+ORDER BY c.id
 LIMIT $2;
 
--- name: InsertEmbedding :batchexec
+-- name: UpsertEmbedding :batchexec
 INSERT INTO controversy_embeddings (controversy_id, bg_rmpm_id, embedding, content_hash)
-VALUES ($1, $2, $3, $4);
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (controversy_id) DO UPDATE
+SET bg_rmpm_id   = EXCLUDED.bg_rmpm_id,
+    embedding    = EXCLUDED.embedding,
+    content_hash = EXCLUDED.content_hash,
+    updated_at   = now();
 
 -- name: ListGroups :many
 -- Largest-first so the few big groups (serial under per-group edge building)

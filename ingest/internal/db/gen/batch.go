@@ -17,25 +17,30 @@ var (
 	ErrBatchAlreadyClosed = errors.New("batch already closed")
 )
 
-const insertEmbedding = `-- name: InsertEmbedding :batchexec
+const upsertEmbedding = `-- name: UpsertEmbedding :batchexec
 INSERT INTO controversy_embeddings (controversy_id, bg_rmpm_id, embedding, content_hash)
 VALUES ($1, $2, $3, $4)
+ON CONFLICT (controversy_id) DO UPDATE
+SET bg_rmpm_id   = EXCLUDED.bg_rmpm_id,
+    embedding    = EXCLUDED.embedding,
+    content_hash = EXCLUDED.content_hash,
+    updated_at   = now()
 `
 
-type InsertEmbeddingBatchResults struct {
+type UpsertEmbeddingBatchResults struct {
 	br     pgx.BatchResults
 	tot    int
 	closed bool
 }
 
-type InsertEmbeddingParams struct {
+type UpsertEmbeddingParams struct {
 	ControversyID int64
 	BgRmpmID      int64
 	Embedding     pgvector.Vector
 	ContentHash   string
 }
 
-func (q *Queries) InsertEmbedding(ctx context.Context, arg []InsertEmbeddingParams) *InsertEmbeddingBatchResults {
+func (q *Queries) UpsertEmbedding(ctx context.Context, arg []UpsertEmbeddingParams) *UpsertEmbeddingBatchResults {
 	batch := &pgx.Batch{}
 	for _, a := range arg {
 		vals := []interface{}{
@@ -44,13 +49,13 @@ func (q *Queries) InsertEmbedding(ctx context.Context, arg []InsertEmbeddingPara
 			a.Embedding,
 			a.ContentHash,
 		}
-		batch.Queue(insertEmbedding, vals...)
+		batch.Queue(upsertEmbedding, vals...)
 	}
 	br := q.db.SendBatch(ctx, batch)
-	return &InsertEmbeddingBatchResults{br, len(arg), false}
+	return &UpsertEmbeddingBatchResults{br, len(arg), false}
 }
 
-func (b *InsertEmbeddingBatchResults) Exec(f func(int, error)) {
+func (b *UpsertEmbeddingBatchResults) Exec(f func(int, error)) {
 	defer b.br.Close()
 	for t := 0; t < b.tot; t++ {
 		if b.closed {
@@ -66,7 +71,7 @@ func (b *InsertEmbeddingBatchResults) Exec(f func(int, error)) {
 	}
 }
 
-func (b *InsertEmbeddingBatchResults) Close() error {
+func (b *UpsertEmbeddingBatchResults) Close() error {
 	b.closed = true
 	return b.br.Close()
 }

@@ -7,7 +7,7 @@
 
 ## 1. Problem
 
-We have a Postgres `controversies` table with ~1,000,000 rows:
+We have a Postgres `controversies` table with ~200,000 rows:
 
 | column | meaning |
 |--------|---------|
@@ -23,12 +23,13 @@ cluster of "same controversy" records.
 ### Constraints
 
 - Controversies are grouped **only within the same `bg_rmpm_id`**.
-- ~1M rows total; the largest `bg_rmpm_id` group is **medium (~2k–50k)** — so
+- ~200k rows total; the largest `bg_rmpm_id` group is **medium (~2k–50k)** — so
   full pairwise comparison (O(n²)) within a group is wasteful and must be avoided.
 - Runs **once a day** on **CPU-only Kubernetes**.
 - Embeddings come from an **OpenAI-compatible API** serving `text-embedding-3-large`,
   whose output dimensionality is configurable (Matryoshka truncation).
 - **Full re-embed every run** (data treated as non-static; simplest idempotent POC).
+  *(Superseded 2026-09-23: embedding is now incremental by content hash — see §4.)*
 - **`cluster_id` is recomputed fresh each run** — no cross-run stability required.
   It must, however, be **globally unique within a single run** (a value is never
   shared by two different clusters, even across business groups).
@@ -43,7 +44,7 @@ through Postgres tables** (no file passing):
 2. **Python** — run the **Leiden** community-detection algorithm over that graph
    per business group and write `cluster_id` back.
 
-Rationale for the split: Go's concurrency saturates the embedding API for ~1M
+Rationale for the split: Go's concurrency saturates the embedding API for ~200k
 calls/day and efficiently drives the graph extraction; Python has the mature
 Leiden libraries (`leidenalg` + `igraph`). pgvector does the ANN heavy lifting in
 both cases.
@@ -74,7 +75,7 @@ controversies (source of truth)
 | `controversy_id` | `BIGINT` | PK, references `controversies(id)` |
 | `bg_rmpm_id` | (matches source) | denormalized so ANN queries can filter by group |
 | `embedding` | `vector(1536)` | pgvector |
-| `content_hash` | `TEXT` | hash of embedded input; stored now to make a future switch to incremental embedding trivial. **Not used to skip work in this POC.** |
+| `content_hash` | `TEXT` | hash of embedded input; since 2026-09-23 used to skip unchanged rows (see §4). |
 | `updated_at` | `timestamptz` | bookkeeping |
 
 Indexes:
@@ -112,6 +113,15 @@ single transaction so consumers never observe a half-updated state.
 - Retries/backoff on 429/5xx are handled by the SDK (`option.WithMaxRetries`);
   embeddings return as `[]float64` and are converted to `float32` for pgvector.
 - Full re-embed: `TRUNCATE controversy_embeddings`, then bulk-insert all rows.
+
+  > **Superseded (2026-09-23):** embedding is incremental. `content_hash` is
+  > sha256 of an input-building version, `EMBED_MODEL`, `EMBED_DIMENSIONS` and
+  > the built input; a row is re-embedded only when that hash or its
+  > `bg_rmpm_id` differs from the stored embedding, and is upserted. Embeddings
+  > of deleted controversies are removed up front. `-reembed` restores the full
+  > truncate-and-rebuild. A failed row keeps its previous vector and is retried
+  > next run. Stages 2–3 still rebuild everything.
+
 - **Drop the HNSW index before the bulk load and rebuild it afterward.** Inserting
   ~1M vectors with the index live is serial and slow; a post-load `CREATE INDEX`
   builds in parallel and fits the daily window far better.
@@ -205,10 +215,11 @@ independent per-stage retries / observability become desirable later.
 
 ## 10. Rough performance budget
 
-- **Embedding:** ~1M docs / ~200 per request ≈ ~5k requests; concurrency-bound,
+- **Embedding:** ~200k docs / ~200 per request ≈ ~1k requests (first run; later
+  runs embed only changed rows); concurrency-bound,
   on the order of tens of minutes (depends on provider rate limits).
-- **k-NN graph:** ~1M HNSW queries — minutes.
-- **Leiden:** ~12.5M edges (k≈25) across per-group graphs — minutes on CPU.
+- **k-NN graph:** ~200k exact within-group queries — minutes.
+- **Leiden:** ~2.5M edges (k≈25) across per-group graphs — minutes on CPU.
 - Comfortably within a once-daily window on CPU-only hardware.
 
 ## 11. Configuration
@@ -268,7 +279,7 @@ and the embedded `schema.sql` applied at startup.
   per-connection via `pgxvec.RegisterTypes` in the pool's `AfterConnect`; the
   pgvector extension is created on a bootstrap connection *before* the pool is
   built so registration can resolve the `vector` type OID.
-- The 1M-row controversies scan uses **keyset pagination**
+- The ~200k-row controversies scan uses **keyset pagination**
   (`WHERE id > $1 ORDER BY id LIMIT $2`) so sqlc's materialized `:many` results
   stay memory-bounded; bulk writes use `:batchexec` (pgx `SendBatch`).
 - Python (Stage 3) keeps using `psycopg` directly — sqlc is Go-only.
