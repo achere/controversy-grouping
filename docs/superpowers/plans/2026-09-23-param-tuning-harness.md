@@ -30,7 +30,7 @@
 - Verdict enums: over_merge → `unrelated|curator_missed|ambiguous`; split → `should_merge|correctly_split|ambiguous`.
 - Params files are `params/NNNN.json`, 4-digit zero-padded. UPPER_CASE keys are env vars; any other key is metadata.
 - All writes to `params/`, `STOP`, `metrics.json`, `best.json` and `report.md` are atomic (write `.tmp`, then `os.replace`).
-- Use the term **standalone**, never "singleton", in all prose.
+- Use the term **standalone** for a controversy alone in its cluster, in all prose.
 
 ## Review Focus
 
@@ -2602,7 +2602,7 @@ Expected: the refusal step prints a `preflight:` error, the harness logs runs 00
 6. The backend isolation smoke test from Task 5 Step 5.
 7. Running the unit tests and `scripts/run_tuning_e2e.sh`.
 
-Use "standalone", never "singleton".
+Use "standalone" for a controversy alone in its cluster.
 
 In `scripts/README.md`, add a short "Parameter tuning" section pointing to `tune/README.md` and `run_tuning_e2e.sh`.
 
@@ -2610,7 +2610,7 @@ In the spec, set **Status: Approved**. Then add a note under §2 Units and anoth
 
 - [ ] **Step 6: Final check and commit**
 
-Run: `cd tune && uv run python -m unittest -v`, then `grep -rni singleton tune scripts/README.md docs/superpowers/specs/2026-09-23-param-tuning-harness-design.md`.
+Run: `cd tune && uv run python -m unittest -v`, then `grep -rni 'single[t]on' tune scripts/README.md docs/superpowers/specs/2026-09-23-param-tuning-harness-design.md`.
 Expected: all tests pass; grep prints nothing.
 
 ```bash

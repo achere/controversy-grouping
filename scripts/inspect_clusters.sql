@@ -77,4 +77,4 @@ SELECT
      GROUP BY cluster_id HAVING count(DISTINCT bg_rmpm_id) > 1) x)       AS cross_group_clusters,
   (SELECT count(*) FROM (
      SELECT cluster_id FROM controversies WHERE cluster_id IS NOT NULL
-     GROUP BY cluster_id HAVING count(*) = 1) s)                         AS singletons;
+     GROUP BY cluster_id HAVING count(*) = 1) s)                         AS standalones;

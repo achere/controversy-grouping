@@ -174,7 +174,7 @@ Tunables at the top of the file: `\set topn 30`, `\set cluster_id 0` (which clus
   should be ≥ `size − 1` (members are connected); a low `min_w` flags a cluster held
   together by a weak / chain link.
 - **[F] Coverage & invariants** (`unclustered, controversies, clusters,
-  cross_group_clusters, singletons`) — hard checks: `unclustered = 0` (every embedded
+  cross_group_clusters, standalones`) — hard checks: `unclustered = 0` (every embedded
   controversy got a cluster; non-zero = embedding failures), and
   **`cross_group_clusters = 0`** — a `cluster_id` must never span two `bg_rmpm_id`
   (the global-uniqueness-within-run invariant). Non-zero = code bug.
