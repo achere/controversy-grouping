@@ -447,7 +447,7 @@ Expected exactly: `stage = COMPLETE`, `leiden_resolution = 0.4`, `leiden_seed = 
 ```bash
 psql "$DATABASE_URL" -c "SELECT id, cluster_id, run_id FROM controversies ORDER BY id;"
 ```
-Expected: all 5 rows share the same non-null `run_id` (matching the `pipeline_runs` row above); `cluster_id` equal for rows 1&2, equal for rows 4&5, distinct for row 3, and distinct across the three pairs/singleton.
+Expected: all 5 rows share the same non-null `run_id` (matching the `pipeline_runs` row above); `cluster_id` equal for rows 1&2, equal for rows 4&5, distinct for row 3, and distinct across the three pairs/standalone.
 
 ```bash
 psql "$DATABASE_URL" -c "SELECT count(*) FROM controversies WHERE run_id IS NULL AND cluster_id IS NOT NULL;"

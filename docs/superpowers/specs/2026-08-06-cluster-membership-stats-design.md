@@ -17,7 +17,7 @@ already computes:
 - **`cohesion_score`** — mean cosine-similarity weight of this controversy's
   edges that land *within* its own final cluster (Leiden cuts some edges when
   it splits a group into communities; those cut edges don't count). `NULL` if
-  it has no such edges — true singletons, or nodes whose edges were all cut to
+  it has no such edges — true standalones, or nodes whose edges were all cut to
   other clusters.
 - **`centroid_similarity`** — cosine similarity between this controversy's
   embedding and the mean embedding of all controversies in its cluster.
@@ -99,11 +99,11 @@ No index is needed for the `run_id` filters here: `controversy_clusters` is
 current run's rows — the same reasoning the existing swap query already
 relies on.
 
-A singleton cluster's centroid is its own embedding, so its
+A standalone cluster's centroid is its own embedding, so its
 `centroid_similarity` comes out to `1.0` (correct: it's a perfect match to the
 only member of its cluster). This differs from `cohesion_score`, which is
-`NULL` for the same singleton — cohesion requires an edge to average, and a
-singleton has none.
+`NULL` for the same standalone — cohesion requires an edge to average, and a
+standalone has none.
 
 ## 5. Reset + swap
 
@@ -142,7 +142,7 @@ SELECT count(*) FROM controversies WHERE cluster_id IS NOT NULL AND centroid_sim
 -- should be zero: every clustered controversy gets a centroid similarity
 
 SELECT count(*) FROM controversies WHERE cluster_id IS NOT NULL AND cohesion_score IS NULL;
--- non-zero is expected: true singletons and cut-only nodes have no same-cluster edge to average
+-- non-zero is expected: true standalones and cut-only nodes have no same-cluster edge to average
 
 SELECT cluster_id, count(*), avg(cohesion_score), avg(centroid_similarity)
 FROM controversies WHERE cluster_id IS NOT NULL

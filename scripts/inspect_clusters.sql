@@ -13,7 +13,7 @@
 \set topn 30
 \set cluster_id 0
 
--- [A] CLUSTER SIZE DISTRIBUTION — singleton rate + is there a monster cluster?
+-- [A] CLUSTER SIZE DISTRIBUTION — standalone rate + is there a monster cluster?
 -- GOOD: mostly size 1 (unique controversies) plus some small multi-member clusters.
 -- SUSPICIOUS: one huge cluster -> over-merging (LEIDEN_RESOLUTION or SIM_THRESHOLD too low).
 SELECT size, count(*) AS clusters

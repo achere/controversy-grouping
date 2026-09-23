@@ -14,7 +14,7 @@
 
 - **POC — NO automated tests** (project-wide decision; spec §6). Validation is **manual**, via `psql` against a real or seeded database. Do not add a test framework.
 - **Leiden stays hard-clustering.** These columns are confidence signals on the single `cluster_id` assignment, not an alternative soft-clustering model — do not change how `cluster_id` itself is computed.
-- **`cohesion_score` is `NULL`, never `0`, when a controversy has no same-cluster edge** (true singletons, or nodes whose edges were all cut to other clusters) — `0` would misleadingly read as "measured and found to be zero cohesion" rather than "no edge to measure."
+- **`cohesion_score` is `NULL`, never `0`, when a controversy has no same-cluster edge** (true standalones, or nodes whose edges were all cut to other clusters) — `0` would misleadingly read as "measured and found to be zero cohesion" rather than "no edge to measure."
 - **`centroid_similarity` is computed entirely in SQL** via pgvector's `avg(vector)` aggregate and the `<=>` cosine-distance operator — do not pull embeddings into Python or add a numpy dependency.
 - **Do all implementation on a feature branch**, never on `main`.
 - Bring up the DB + fake embedder before any pipeline run:
@@ -30,7 +30,7 @@
   export EMBED_API_KEY='dummy'
   export EMBED_DIMENSIONS=1536
   ```
-- **`dev_seed.sql` shape** (used for validation below): 5 controversies — rows 1 & 2 share identical `title`+`body` in `bg_rmpm_id=100`, row 3 is distinct in the same group, rows 4 & 5 share identical `title`+`body` in `bg_rmpm_id=200`. The fake embed server (`scripts/fake_embed_server.py`) maps identical input text to an *identical* embedding vector deterministically, so rows 1&2 and rows 4&5 each get cosine similarity 1.0 to each other and land in the same cluster; row 3 is a singleton.
+- **`dev_seed.sql` shape** (used for validation below): 5 controversies — rows 1 & 2 share identical `title`+`body` in `bg_rmpm_id=100`, row 3 is distinct in the same group, rows 4 & 5 share identical `title`+`body` in `bg_rmpm_id=200`. The fake embed server (`scripts/fake_embed_server.py`) maps identical input text to an *identical* embedding vector deterministically, so rows 1&2 and rows 4&5 each get cosine similarity 1.0 to each other and land in the same cluster; row 3 is a standalone.
 
 ---
 
@@ -240,7 +240,7 @@ def main():
                     comm_to_cluster[comm] = next_cluster_id
                     next_cluster_id += 1
                 # NULL (not 0) when there's no same-cluster edge to average:
-                # true singletons, and nodes whose edges were all cut elsewhere.
+                # true standalones, and nodes whose edges were all cut elsewhere.
                 cohesion = (same_cluster_weight[vi] / same_cluster_count[vi]
                             if same_cluster_count[vi] else None)
                 rows.append((vids[vi], comm_to_cluster[comm], run_id, cohesion))
@@ -309,7 +309,7 @@ psql "$DATABASE_URL" -f ingest/internal/db/dev_seed.sql
 cd ingest && go run ./cmd/ingest -stage=all && cd ..
 cd cluster && uv run python cluster.py && cd ..
 ```
-Expected: `cluster.py` prints `run <run_id>: 3 clusters across 2 groups` (rows 1&2 identical → one cluster, row 3 alone → singleton cluster, rows 4&5 identical → one cluster), no error.
+Expected: `cluster.py` prints `run <run_id>: 3 clusters across 2 groups` (rows 1&2 identical → one cluster, row 3 alone → standalone cluster, rows 4&5 identical → one cluster), no error.
 
 - [ ] **Step 3: Verify `cohesion_score` and `centroid_similarity` per the known `dev_seed` shape**
 
@@ -317,7 +317,7 @@ Expected: `cluster.py` prints `run <run_id>: 3 clusters across 2 groups` (rows 1
 psql "$DATABASE_URL" -c "SELECT id, cluster_id, round(cohesion_score::numeric, 3) AS cohesion, round(centroid_similarity::numeric, 3) AS centroid FROM controversies ORDER BY id;"
 ```
 Expected exactly:
-- Row 3 (the singleton): `cohesion` is `NULL`, `centroid = 1.000`.
+- Row 3 (the standalone): `cohesion` is `NULL`, `centroid = 1.000`.
 - Rows 1, 2, 4, 5 (each in a 2-member identical-text cluster): `cohesion = 1.000` and `centroid = 1.000` — the fake embed server maps identical text to an identical vector, so both the paired edge weight and the centroid similarity come out to (approximately, given `REAL` rounding) exactly 1.0.
 - Rows 1&2 share the same `cluster_id`; rows 4&5 share a different `cluster_id`; row 3's `cluster_id` is distinct from both.
 
@@ -331,7 +331,7 @@ Expected: `0` — every clustered controversy gets a centroid similarity (a clus
 ```bash
 psql "$DATABASE_URL" -c "SELECT count(*) FROM controversies WHERE cluster_id IS NOT NULL AND cohesion_score IS NULL;"
 ```
-Expected: `1` in this seed (row 3, the singleton) — non-zero is expected in general; it should equal the count of true singletons plus any node whose edges were all cut to other clusters.
+Expected: `1` in this seed (row 3, the standalone) — non-zero is expected in general; it should equal the count of true standalones plus any node whose edges were all cut to other clusters.
 
 - [ ] **Step 5: Commit**
 
@@ -368,12 +368,12 @@ belongs to exactly one cluster; these just say how confidently):
 
 - **`cohesion_score`** — mean weight of this controversy's edges that stay
   within its own final cluster (edges Leiden cut to a different community
-  don't count). `NULL` for true singletons and for any node whose edges were
+  don't count). `NULL` for true standalones and for any node whose edges were
   all cut elsewhere — there's no same-cluster edge to average.
 - **`centroid_similarity`** — cosine similarity between this controversy's
   embedding and the mean embedding of all controversies in its cluster.
   Always populated for a clustered row, since a cluster always contains at
-  least its own member (a singleton's centroid is its own embedding, so it
+  least its own member (a standalone's centroid is its own embedding, so it
   scores `1.0`).
 
 Spot-check a cluster's internal consistency:

@@ -276,12 +276,12 @@ belongs to exactly one cluster; these just say how confidently):
 
 - **`cohesion_score`** — mean weight of this controversy's edges that stay
   within its own final cluster (edges Leiden cut to a different community
-  don't count). `NULL` for true singletons and for any node whose edges were
+  don't count). `NULL` for true standalones and for any node whose edges were
   all cut elsewhere — there's no same-cluster edge to average.
 - **`centroid_similarity`** — cosine similarity between this controversy's
   embedding and the mean embedding of all controversies in its cluster.
   Always populated for a clustered row, since a cluster always contains at
-  least its own member (a singleton's centroid is its own embedding, so it
+  least its own member (a standalone's centroid is its own embedding, so it
   scores `1.0`).
 
 Spot-check a cluster's internal consistency:

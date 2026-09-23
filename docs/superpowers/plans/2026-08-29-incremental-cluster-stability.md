@@ -502,7 +502,7 @@ Replace lines 89-119 (from `membership = partition.membership` through the `cur.
             rows = []
             for vi in range(len(vids)):
                 # NULL (not 0) when there's no same-cluster edge to average:
-                # true singletons, and nodes whose edges all leave the cluster.
+                # true standalones, and nodes whose edges all leave the cluster.
                 cohesion = (same_cluster_weight[vi] / same_cluster_count[vi]
                             if same_cluster_count[vi] else None)
                 rows.append((vids[vi], labels[vi], run_id, cohesion))
@@ -962,9 +962,9 @@ INSERT INTO controversies (id, bg_rmpm_id, title, body, bg_rmpm_name) VALUES
  -- B are two clusters today and a day-2 bridge can plausibly join them.
  (4, 100, :'b_title',    '', 'BG-100'),
  (5, 100, :'b_title',    '', 'BG-100'),
- -- unpinned singleton in the same group
+ -- unpinned standalone in the same group
  (6, 100, 'layoffs',     '', 'BG-100'),
- -- unpinned cluster and singleton in a second group
+ -- unpinned cluster and standalone in a second group
  (7, 200, 'breach',      '', 'BG-200'),
  (8, 200, 'breach',      '', 'BG-200'),
  (9, 200, 'probe',       '', 'BG-200'),

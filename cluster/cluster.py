@@ -134,7 +134,7 @@ def main():
             rows = []
             for vi in range(len(vids)):
                 # NULL (not 0) when there's no same-cluster edge to average:
-                # true singletons, and nodes whose edges all leave the cluster.
+                # true standalones, and nodes whose edges all leave the cluster.
                 cohesion = (same_cluster_weight[vi] / same_cluster_count[vi]
                             if same_cluster_count[vi] else None)
                 rows.append((vids[vi], labels[vi], run_id, cohesion,

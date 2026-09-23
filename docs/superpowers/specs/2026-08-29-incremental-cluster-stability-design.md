@@ -352,9 +352,9 @@ looks like.
 |----|-----|-------------|---------------|--------|
 | 100 | 1, 2, 3 | `spill` | A | ✅ analysis 1 → id 1 |
 | 100 | 4, 5 | `:'b_title'` (derived, §6.2) | B | ✅ analysis 2 → id 4 |
-| 100 | 6 | `layoffs` | singleton | ❌ |
+| 100 | 6 | `layoffs` | standalone | ❌ |
 | 200 | 7, 8 | `breach` | D | ❌ |
-| 200 | 9 | `probe` | singleton | ❌ |
+| 200 | 9 | `probe` | standalone | ❌ |
 | 300 | 10, 11, 12 | `recall` | F | ❌ |
 
 Both pinned clusters sit in **bg 100** — a bridge can only exist within a group,

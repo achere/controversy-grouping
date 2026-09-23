@@ -116,7 +116,7 @@ single transaction so consumers never observe a half-updated state.
   ~1M vectors with the index live is serial and slow; a post-load `CREATE INDEX`
   builds in parallel and fits the daily window far better.
 - A batch whose embedding **permanently fails** is logged and skipped — those rows
-  fall through later as singleton clusters rather than failing the whole run.
+  fall through later as standalone clusters rather than failing the whole run.
 
 ## 5. Stage 2 — k-NN similarity graph (Go, via pgvector)
 
@@ -160,7 +160,7 @@ This is the step that avoids the O(n²) problem.
   - Build an `igraph` graph whose **vertices = all controversies in the group**
     (sourced from `controversy_embeddings`) and **edges = rows from
     `controversy_edges`** (weighted by `weight`). Including every vertex means
-    rows with no qualifying neighbor automatically become **singleton communities**.
+    rows with no qualifying neighbor automatically become **standalone communities**.
   - Run **Leiden** (`leidenalg`) with the **`CPMVertexPartition`** (Constant Potts
     Model) quality function and a **fixed random seed** for reproducible runs.
 - CPM is chosen over modularity (`RBConfigurationVertexPartition`) because
@@ -171,7 +171,7 @@ This is the step that avoids the O(n²) problem.
 - **`resolution`** is CPM's density/similarity threshold — kept below typical edge
   weights and tuned alongside the Stage 2 edge threshold.
 - Assign each community a **globally-unique `cluster_id`** via a monotonic counter
-  that spans all business groups in the run. Singletons each receive their own id.
+  that spans all business groups in the run. Standalones each receive their own id.
 - Write `(controversy_id, cluster_id, run_id)` to `controversy_clusters`, then
   apply to `controversies.cluster_id` with a single transactional
   `UPDATE ... FROM`.
@@ -194,14 +194,14 @@ independent per-stage retries / observability become desirable later.
   - embeddings are upserted by `controversy_id`;
   - edges are rebuilt each run (tied to a `run_id`);
   - clusters are staged then swapped.
-- Persistently-failing embedding rows are logged and skipped (→ singletons),
+- Persistently-failing embedding rows are logged and skipped (→ standalones),
   never failing the entire run.
 
 ## 9. Observability
 
 - A `run_id` ties all stages together.
 - Each stage logs counts and timings: rows embedded, embedding failures, edges
-  built, communities found, singletons, and per-stage duration.
+  built, communities found, standalones, and per-stage duration.
 
 ## 10. Rough performance budget
 
