@@ -85,6 +85,20 @@ class TestRunsAndHistory(unittest.TestCase):
         self.assertEqual(s.list_params(d), [1, 3])
         self.assertEqual(s.next_param_number(d), 4)
 
+    def test_write_new_params_never_overwrites(self):
+        d = make_session()
+        s.atomic_write(s.params_path(d, 1), "{}")
+        real = s.next_param_number
+        s.next_param_number = lambda session, _calls=[]: (_calls.append(1), 1 if len(_calls) == 1 else real(session))[1]
+        try:
+            n = s.write_new_params(d, {"KNN_K": 25})
+        finally:
+            s.next_param_number = real
+        self.assertEqual(n, 2)
+        self.assertEqual(s.read_json(s.params_path(d, 1)), {})
+        self.assertEqual(s.read_json(s.params_path(d, 2)), {"KNN_K": 25})
+        self.assertEqual(sorted(p.name for p in (d / "params").iterdir()), ["0001.json", "0002.json"])
+
     def test_status_and_history(self):
         d = make_session()
         scored(d, 1, {"KNN_K": 25}, 0.5, True)

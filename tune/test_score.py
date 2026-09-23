@@ -113,6 +113,15 @@ class TestIO(unittest.TestCase):
         path = self.write("﻿controversy_id , curated_group\n1, a \n2,a\n")
         self.assertEqual(read_curated(path), {1: "a", 2: "a"})
 
+    def test_read_curated_skips_blank_excel_rows(self):
+        path = self.write("controversy_id,curated_group\r\n1,a\r\n,\r\n,,\r\n2,a\r\n")
+        self.assertEqual(read_curated(path), {1: "a", 2: "a"})
+
+    def test_non_integer_id_is_a_curated_error_with_line(self):
+        path = self.write("controversy_id,curated_group\n1,a\nabc,b\n")
+        with self.assertRaisesRegex(CuratedError, "line 3"):
+            read_curated(path)
+
     def test_duplicate_curated_id_rejected(self):
         path = self.write("controversy_id,curated_group\n1,a\n1,b\n")
         with self.assertRaisesRegex(CuratedError, "more than once"):

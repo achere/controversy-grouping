@@ -26,6 +26,18 @@ psql "$DATABASE_URL" -q -c "CREATE DATABASE $tuning_db"
 (cd ingest && go run ./cmd/ingest -stage=schema)
 psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f scripts/tuning_seed.sql
 
+psql "$DATABASE_URL" -q -c "DROP TABLE IF EXISTS tuning_marker"
+
+echo "--- prepare must refuse the source under another spelling, without writing to it ---"
+alt_url="${DATABASE_URL/localhost/127.0.0.1}"
+[ "$alt_url" != "$DATABASE_URL" ] || { echo "FAIL: DATABASE_URL must use localhost for this check" >&2; exit 1; }
+if SOURCE_DATABASE_URL="$DATABASE_URL" TUNING_DATABASE_URL="$alt_url" BG_RMPM_ID=500 tune/prepare.sh; then
+    echo "FAIL: prepare.sh accepted the source database as the tuning database" >&2; exit 1
+fi
+if [ "$(psql "$DATABASE_URL" -tA -c "SELECT to_regclass('tuning_marker') IS NULL")" != t ]; then
+    echo "FAIL: prepare.sh wrote to the source before refusing" >&2; exit 1
+fi
+
 SOURCE_DATABASE_URL="$DATABASE_URL" BG_RMPM_ID=500 tune/prepare.sh
 
 session="$(mktemp -d)/session"

@@ -10,26 +10,38 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${SOURCE_DATABASE_URL:?}" "${TUNING_DATABASE_URL:?}" "${BG_RMPM_ID:?}"
 [[ "$BG_RMPM_ID" =~ ^-?[0-9]+$ ]] || { echo "BG_RMPM_ID must be an integer" >&2; exit 1; }
-if [ "$SOURCE_DATABASE_URL" = "$TUNING_DATABASE_URL" ]; then
-    echo "SOURCE_DATABASE_URL and TUNING_DATABASE_URL must differ" >&2; exit 1
-fi
+q() { psql "$1" -tA -v ON_ERROR_STOP=1 -c "$2"; }
 
-(cd ingest && DATABASE_URL="$TUNING_DATABASE_URL" go run ./cmd/ingest -stage=schema)
+# Every check below is read-only and runs BEFORE anything is written, so a
+# tuning URL that reaches the source under another spelling (host alias, other
+# user, extra params) is refused without touching it. Compare servers, not URLs.
+ident="SELECT current_database() || '@' || coalesce(host(inet_server_addr()), 'socket') || ':' || current_setting('port')"
+if [ "$SOURCE_DATABASE_URL" = "$TUNING_DATABASE_URL" ] \
+   || [ "$(q "$SOURCE_DATABASE_URL" "$ident")" = "$(q "$TUNING_DATABASE_URL" "$ident")" ]; then
+    echo "SOURCE_DATABASE_URL and TUNING_DATABASE_URL point at the same database" >&2; exit 1
+fi
 
 # Refuse a DB that holds anything but an earlier prepare of this same group.
 # BG_RMPM_ID was validated as an integer above, so interpolating it is safe.
-psql "$TUNING_DATABASE_URL" -q -v ON_ERROR_STOP=1 \
-     -c "CREATE TABLE IF NOT EXISTS tuning_marker (bg_rmpm_id BIGINT NOT NULL)"
-foreign="$(psql "$TUNING_DATABASE_URL" -tA -v ON_ERROR_STOP=1 -c "
-    SELECT EXISTS (SELECT 1 FROM tuning_marker WHERE bg_rmpm_id <> $BG_RMPM_ID)
-        OR (NOT EXISTS (SELECT 1 FROM tuning_marker) AND EXISTS (SELECT 1 FROM controversies))")"
+if [ "$(q "$TUNING_DATABASE_URL" "SELECT to_regclass('public.tuning_marker') IS NOT NULL")" = t ]; then
+    foreign="$(q "$TUNING_DATABASE_URL" "SELECT EXISTS (SELECT 1 FROM tuning_marker WHERE bg_rmpm_id <> $BG_RMPM_ID)")"
+elif [ "$(q "$TUNING_DATABASE_URL" "SELECT to_regclass('public.controversies') IS NOT NULL")" = t ]; then
+    foreign="$(q "$TUNING_DATABASE_URL" "SELECT EXISTS (SELECT 1 FROM controversies)")"
+else
+    foreign=f
+fi
 if [ "$foreign" != "f" ]; then
     echo "tuning DB already holds other data; use an empty database" >&2; exit 1
 fi
 
+(cd ingest && DATABASE_URL="$TUNING_DATABASE_URL" go run ./cmd/ingest -stage=schema)
+psql "$TUNING_DATABASE_URL" -q -v ON_ERROR_STOP=1 \
+     -c "CREATE TABLE IF NOT EXISTS tuning_marker (bg_rmpm_id BIGINT NOT NULL)"
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-psql "$SOURCE_DATABASE_URL" -q -v ON_ERROR_STOP=1 -c \
+# The source is only ever read, in a read-only transaction.
+PGOPTIONS='-c default_transaction_read_only=on' psql "$SOURCE_DATABASE_URL" -q -v ON_ERROR_STOP=1 -c \
   "\copy (SELECT id, bg_rmpm_id, title, body, bg_rmpm_name FROM controversies WHERE bg_rmpm_id = $BG_RMPM_ID) TO '$tmp/rows.csv' WITH (FORMAT csv)"
 
 psql "$TUNING_DATABASE_URL" -q -v ON_ERROR_STOP=1 <<SQL

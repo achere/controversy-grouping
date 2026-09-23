@@ -33,8 +33,14 @@ def read_curated(path):
         _clean_header(reader)
         if not {"controversy_id", "curated_group"} <= set(reader.fieldnames):
             raise CuratedError(f"{path}: header must be controversy_id,curated_group")
-        for row in reader:
-            cid = int(row["controversy_id"])
+        for line, row in enumerate(reader, start=2):
+            if not any((v or "").strip() for v in row.values() if isinstance(v, str)):
+                continue                       # Excel's trailing ",," rows
+            try:
+                cid = int(row["controversy_id"])
+            except (TypeError, ValueError):
+                raise CuratedError(f"{path}: line {line}: controversy_id "
+                                   f"{row['controversy_id']!r} is not an integer") from None
             if cid in out:
                 raise CuratedError(f"{path}: controversy {cid} appears more than once")
             group = (row["curated_group"] or "").strip()

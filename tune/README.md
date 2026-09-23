@@ -123,6 +123,9 @@ The harness watches `params/` every 2 s. It stops when any of these happens:
 **Steering by hand:** write `params/NNNN.json` (the next number) to try a set
 yourself; it is validated like an LLM proposal. Write `STOP` to end the session.
 
+**One harness per session:** a lock file (`<session>/.lock`) refuses a second
+harness on the same session. Ctrl-C or SIGTERM also stops the background evaluator.
+
 **Resuming:** re-run the same command. Runs with a `metrics.json` or
 `failed.txt` are skipped. If the latest run has no successor, the evaluator is
 started again. To continue after a `STOP`, delete it (and raise `max_runs` if

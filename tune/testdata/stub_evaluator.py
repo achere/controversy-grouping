@@ -4,7 +4,6 @@ next value would fall below the bound's min.
 
 Usage:  python tune/testdata/stub_evaluator.py <run_dir>
 """
-import json
 import sys
 from pathlib import Path
 
@@ -23,5 +22,4 @@ nxt = round(s.read_params_safe(session, n)["SIM_THRESHOLD"] - 0.10, 2)
 if nxt < cfg["bounds"]["SIM_THRESHOLD"]["min"]:
     s.atomic_write(session / "STOP", "stub: SIM_THRESHOLD out of range\n")
 else:
-    s.atomic_write(s.params_path(session, s.next_param_number(session)),
-                   json.dumps({"SIM_THRESHOLD": nxt, "proposed_by": "stub"}) + "\n")
+    s.write_new_params(session, {"SIM_THRESHOLD": nxt, "proposed_by": "stub"})

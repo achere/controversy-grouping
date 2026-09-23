@@ -6,6 +6,7 @@ convergence; then writes best.json and report.md.
 Usage (from the repo root):
     TUNING_DATABASE_URL=... uv run --project tune python tune/harness.py tuning/<session>
 """
+import fcntl
 import json
 import os
 import signal
@@ -93,6 +94,24 @@ class Harness:
         self.pipeline, self.poll_s = pipeline, poll_s
         self.evaluator = None
         self.spawned_for = set()
+        self._lock = None
+
+    def lock(self):
+        """One harness per session: two would race on params/ and on the
+        single-tenant tuning DB."""
+        f = open(self.session / ".lock", "w")
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            f.close()
+            raise RuntimeError(f"another harness is running on {self.session}") from None
+        self._lock = f
+
+    def unlock(self):
+        if self._lock:
+            fcntl.flock(self._lock, fcntl.LOCK_UN)
+            self._lock.close()
+            self._lock = None
 
     # --- one run ---------------------------------------------------------
 
@@ -145,6 +164,12 @@ class Harness:
             return False
         n = self._pending()
         if n is not None:
+            if self.evaluator:
+                # A newer params file (e.g. hand-dropped) supersedes whatever
+                # the running evaluator would propose; kill it before the run,
+                # which can take minutes.
+                self.evaluator.kill()
+                self.evaluator = None
             self.run_one(n)
             reason = s.stop_reason(s.history(self.session), self.cfg)
             if reason:
@@ -170,8 +195,16 @@ class Harness:
         return True
 
     def run(self):
-        while self.step():
-            time.sleep(self.poll_s)
+        self.lock()
+        try:
+            while self.step():
+                time.sleep(self.poll_s)
+        finally:
+            # Ctrl-C, SIGTERM or a crash: the evaluator runs in its own session
+            # and would otherwise outlive us as a second writer.
+            if self.evaluator:
+                self.evaluator.kill()
+            self.unlock()
 
     def finish(self):
         if self.evaluator:
@@ -211,6 +244,7 @@ def main():
     texts = session / s.TEXTS
     if not texts.exists():
         tuning_db.snapshot_texts(url, cfg["bg_rmpm_id"], texts)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # run() cleans up on SystemExit
     managed = {*cfg["bounds"], *cfg["fixed"]}
     Harness(session, pipeline.make_pipeline(url, cfg["bg_rmpm_id"], managed)).run()
 

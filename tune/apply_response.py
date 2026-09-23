@@ -17,28 +17,40 @@ VERDICTS = {
     "over_merge": {"unrelated", "curator_missed", "ambiguous"},
     "split": {"should_merge", "correctly_split", "ambiguous"},
 }
-FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
+FENCE = re.compile(r"```[A-Za-z]*[ \t]*\n(.*?)```", re.S)
+REPLY_KEYS = {"reviews", "next_params", "stop"}
 
 
 class ResponseError(ValueError):
     pass
 
 
+def _objects(text):
+    """Every JSON object that parses starting at some "{" in text, in order."""
+    decoder = json.JSONDecoder()
+    for m in re.finditer(r"\{", text):
+        try:
+            obj, _ = decoder.raw_decode(text, m.start())
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict):
+            yield obj
+
+
 def extract_json(text):
-    m = FENCE.search(text)
-    candidate = m.group(1) if m else None
-    if candidate is None:
-        start, end = text.find("{"), text.rfind("}")
-        if start == -1 or end <= start:
-            raise ResponseError("no JSON object in reply")
-        candidate = text[start:end + 1]
-    try:
-        obj = json.loads(candidate)
-    except json.JSONDecodeError as e:
-        raise ResponseError(f"reply is not valid JSON: {e}") from None
-    if not isinstance(obj, dict):
-        raise ResponseError("reply JSON is not an object")
-    return obj
+    """The reply object: fenced blocks (any language tag) first, then the raw
+    text. Prefers the first object carrying a reply key, so stray {braces} in
+    surrounding prose don't win; otherwise the first object found."""
+    first = None
+    for candidate in [*(m.group(1) for m in FENCE.finditer(text)), text]:
+        for obj in _objects(candidate):
+            if REPLY_KEYS & obj.keys():
+                return obj
+            if first is None:
+                first = obj
+    if first is None:
+        raise ResponseError("no JSON object in reply")
+    return first
 
 
 def _reviews(obj, items, n):
@@ -69,6 +81,9 @@ def _reviews(obj, items, n):
 def apply(session, n, reply, proposed_by):
     session = Path(session)
     cfg = s.load_config(session)
+    latest = max(s.list_params(session), default=n)
+    if n != latest:
+        raise ResponseError(f"run {n:04d} was superseded by params {latest:04d}; not applying a stale reply")
     obj = extract_json(reply)
     scored = (s.run_dir(session, n) / "metrics.json").exists()
     items = {i["key"]: i for i in s.new_items(session, n, cfg["review_cap"])} if scored else {}
@@ -97,9 +112,7 @@ def apply(session, n, reply, proposed_by):
     if tuned is None:
         s.atomic_write(session / "STOP", f"evaluator: {rationale}\n")
         return "stop"
-    m = s.next_param_number(session)
-    s.atomic_write(s.params_path(session, m), json.dumps(
-        {**tuned, "rationale": rationale, "proposed_by": proposed_by}, indent=2) + "\n")
+    m = s.write_new_params(session, {**tuned, "rationale": rationale, "proposed_by": proposed_by})
     return f"params:{m:04d}"
 
 

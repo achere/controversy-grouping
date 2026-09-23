@@ -26,6 +26,17 @@ class TestExtract(unittest.TestCase):
         self.assertEqual(extract_json('Sure! {"a": {"b": 1}} Hope it helps.'), {"a": {"b": 1}})
         self.assertEqual(extract_json('Here:\n```json\n{"a": {"b": 1}}\n```\nDone'), {"a": {"b": 1}})
 
+    def test_shapes_llms_actually_produce(self):
+        want = {"stop": True, "next_params": None}
+        body = json.dumps(want)
+        for text in (f"```JSON\n{body}\n```",
+                     f"```python\nprint(1)\n```\nThen:\n```json\n{body}\n```",
+                     f"I considered {{alternatives}} first. {body}",
+                     f"{body}\nNote: {{see above}}",
+                     json.dumps({"stop": True, "next_params": None, "rationale": "a ``` b"})):
+            with self.subTest(text=text):
+                self.assertEqual({k: extract_json(text)[k] for k in want}, want)
+
     def test_garbage(self):
         for text in ("no json here", "{not json}", "[1, 2]"):
             with self.subTest(text=text), self.assertRaises(ResponseError):
@@ -69,6 +80,15 @@ class TestApply(unittest.TestCase):
         self.assertEqual(s.list_params(self.d), [1])
         self.assertEqual(s.load_reviews(self.d), {})
         self.assertFalse((self.d / "STOP").exists())
+
+    def test_superseded_run_is_rejected(self):
+        """A stale evaluator (its run is no longer the latest params file) must
+        not write a proposal or STOP."""
+        s.atomic_write(s.params_path(self.d, 2), json.dumps({"SIM_THRESHOLD": 0.7}))
+        with self.assertRaisesRegex(ResponseError, "superseded"):
+            apply(self.d, 1, reply(next_params=None, stop=True), "x")
+        self.assertFalse((self.d / "STOP").exists())
+        self.assertEqual(s.list_params(self.d), [1, 2])
 
     def test_duplicate_review_in_one_reply_kept_once(self):
         rv = {"key": "split:g3", "verdict": "should_merge", "reason": "same"}

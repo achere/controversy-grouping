@@ -6,6 +6,7 @@ Standard library only.
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 
 DEFAULTS = {
@@ -93,9 +94,31 @@ def effective_env(tuned, cfg):
 def atomic_write(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
     os.replace(tmp, path)
+
+
+def write_new_params(session, params):
+    """Create the next params file without ever overwriting one: two writers
+    (evaluator, human) may pick the same number, so the file is linked into
+    place exclusively and the number bumped on collision. Returns its number."""
+    d = Path(session) / "params"
+    d.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".new-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(params, indent=2) + "\n")
+        while True:
+            n = next_param_number(session)
+            try:
+                os.link(tmp, params_path(session, n))
+                return n
+            except FileExistsError:
+                continue
+    finally:
+        os.unlink(tmp)
 
 
 def read_json(path):

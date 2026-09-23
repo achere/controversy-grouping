@@ -148,6 +148,47 @@ class TestHarness(unittest.TestCase):
         self.assertFalse(h.step())                 # finish kills the second sleeper
         self.assertEqual(len(calls), 2)
 
+    def test_stale_evaluator_killed_before_the_hand_dropped_run_starts(self):
+        """A real pipeline run takes minutes; the stale evaluator must not get
+        to finish (and write a proposal) while it runs."""
+        d = make(cmd=[sys.executable, "-c", "import time; time.sleep(30)"], max_runs=5); seed(d)
+        seen = []
+        inner = fake_pipeline([])
+        alive = lambda: h.evaluator is not None and h.evaluator.proc.poll() is None  # noqa: E731
+        h = Harness(d, lambda env, rd: (seen.append(alive()), inner(env, rd))[1], poll_s=0.01)
+        h.step()                                   # runs 0001, spawns the sleeper
+        first = h.evaluator.proc
+        seed(d, 2, 0.85)
+        h.step()                                   # must kill the sleeper BEFORE running 0002
+        self.assertIsNotNone(first.returncode)
+        self.assertEqual(seen, [False, False])     # no evaluator alive while 0002 ran
+        (d / "STOP").write_text("test\n")
+        h.step()
+
+    def test_lock_prevents_two_harnesses_on_one_session(self):
+        d = make(); seed(d)
+        h1 = Harness(d, fake_pipeline([]), poll_s=0.01)
+        h1.lock()
+        with self.assertRaisesRegex(RuntimeError, "another harness"):
+            Harness(d, fake_pipeline([]), poll_s=0.01).lock()
+        h1.unlock()
+        Harness(d, fake_pipeline([]), poll_s=0.01).lock()
+
+    def test_interrupt_kills_the_evaluator(self):
+        d = make(cmd=[sys.executable, "-c", "import time; time.sleep(30)"]); seed(d)
+        h = Harness(d, fake_pipeline([]), poll_s=0.01)
+        original, calls = h.step, []
+
+        def step():
+            calls.append(1)
+            if len(calls) == 3:
+                raise KeyboardInterrupt
+            return original()
+        h.step = step
+        with self.assertRaises(KeyboardInterrupt):
+            h.run()
+        self.assertIsNotNone(h.evaluator.proc.poll())
+
     def test_evaluator_timeout_counts_as_failure(self):
         d = make(cmd=[sys.executable, "-c", "import time; time.sleep(30)"],
                  evaluator={"cmd": [sys.executable, "-c", "import time; time.sleep(30)"], "timeout_s": 0.2})
