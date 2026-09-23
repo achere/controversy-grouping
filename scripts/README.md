@@ -367,3 +367,18 @@ tolerated by the mechanism but not tested. Embedding is still full every run —
 the reload is handled as a full reload.
 
 Design: `docs/superpowers/specs/2026-08-29-incremental-cluster-stability-design.md`.
+
+# Parameter tuning — `run_tuning_e2e.sh`
+
+Tuning `KNN_K`, `SIM_THRESHOLD` and `LEIDEN_RESOLUTION` against a hand-curated
+business group is done by the harness in `tune/`; see
+[`tune/README.md`](../tune/README.md).
+
+**DEV ONLY.** `run_tuning_e2e.sh` exercises that harness end to end against
+compose Postgres and the fake embedder, with a deterministic stub evaluator in
+place of an LLM. It seeds `DATABASE_URL` from `tuning_seed.sql` (this **wipes**
+it), rebuilds the database named in `TUNING_DATABASE_URL` via
+`tune/prepare.sh`, checks that the harness refuses an unprepared database, then
+runs the loop and asserts on the result. `tuning_fixture_geometry.py` confirms
+first that the fixture's similarities (≈0.81 and ≈0.90) sit between the
+thresholds the stub steps through.
