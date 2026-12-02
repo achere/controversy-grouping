@@ -9,3 +9,6 @@ graph_cluster_*.html
 .superpowers/
 .venv/
 /tuning/
+/explainer/.cache/
+/explainer/out/
+/explainer/node_modules/

@@ -1,0 +1,32 @@
+{
+  "note": "The 15 demo headlines (spec §3). Each headline's correct event comes from HLGD's panel consensus (global_group), matched through each event's exemplar; the event list only names and orders them. Chosen from the pool report on 2026-12-02.",
+  "events": [
+    {"key": "apology", "exemplar": 1282, "color_slot": 1, "name": "Zuckerberg apologises to the EU Parliament (May 2018)"},
+    {"key": "livestream", "exemplar": 1269, "color_slot": 2, "name": "The EU hearing will be live-streamed (May 2018)"},
+    {"key": "violated", "exemplar": 1378, "color_slot": 3, "name": "UK lawmakers: Facebook broke privacy law (Feb 2019)"},
+    {"key": "gangsters", "exemplar": 1380, "color_slot": 4, "name": "UK report calls Facebook 'digital gangsters' (Feb 2019)"},
+    {"key": "regulation", "exemplar": 1396, "color_slot": 5, "name": "Zuckerberg calls for internet regulation (Mar 2019)"},
+    {"key": "pay", "exemplar": 1230, "color_slot": 6, "name": "Zuckerberg's 2017 pay rises 54% (Apr 2018)"},
+    {"key": "facial", "exemplar": 1238, "color_slot": 0, "name": "Facebook asks consent for face recognition (Apr 2018)"}
+  ],
+  "headlines": [
+    {"id": 1282, "label": "To apologise to EU lawmakers"},
+    {"id": 1287, "label": "Apologises for 'harm'"},
+    {"id": 1297, "label": "'I'm sorry,' he tells EU"},
+    {"id": 1269, "label": "Agrees to live-stream hearing"},
+    {"id": 1274, "label": "Testimony to be webstreamed"},
+    {"id": 1378, "label": "Violated privacy laws, say MPs"},
+    {"id": 1386, "label": "'Knowingly' violated laws"},
+    {"id": 1383, "label": "UK lawmakers slam Facebook"},
+    {"id": 1380, "label": "Labelled 'digital gangsters'"},
+    {"id": 1396, "label": "Calls for internet regulation"},
+    {"id": 1400, "label": "Asks governments to help"},
+    {"id": 1230, "label": "2017 pay rose 54%"},
+    {"id": 1231, "label": "Pay jumps to $8.7M"},
+    {"id": 1232, "label": "CEO pay jumps to $8.9M"},
+    {"id": 1238, "label": "Seeks face-recognition consent"}
+  ],
+  "slide_pairs": {"close": [1287, 1297], "far": [1230, 1396]},
+  "problem_event": "apology",
+  "trap": ["apology", "livestream"]
+}

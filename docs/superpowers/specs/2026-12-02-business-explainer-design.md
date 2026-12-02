@@ -77,7 +77,7 @@ returns to the deck.
 | Facebook labelled "digital gangsters" | 1 | **trap**: same UK report as the first row. The panel split: annotators 3 and 4 put 20 and 16 of the 40 cross pairs together, annotator 2 put 4, annotators 1 and 5 put none |
 | Facebook seeks facial-recognition consent in the EU and Canada | 1 | matches nothing; should stay alone |
 
-That makes 15 headlines, 7 correct groups and 10 duplicate pairs.
+That makes 15 headlines, 7 correct groups and 11 duplicate pairs (3+3+3+1+1).
 
 ### Loading rules
 
@@ -349,7 +349,7 @@ on the left to "looser" on the right, and shows no numbers:
 ### Scoreboard
 
 - **"Pairs wrongly put together"**, in red: `over_merged_pairs`.
-- **"Duplicate pairs kept apart"**, in amber: `missed_pairs`, shown "of 10".
+- **"Duplicate pairs kept apart"**, in amber: `missed_pairs`, shown "of 11" (the total comes from `curated_pairs`).
 - **"Groups found"**: `predicted_clusters` against the 7 correct groups.
 
 ### Presenter aids
