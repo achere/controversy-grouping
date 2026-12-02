@@ -52,6 +52,9 @@ const quote = (s) => `“${s}”`;
 const listJoin = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
 const words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const say = (n) => words[n] || String(n);
+const Say = (n) => say(n)[0].toUpperCase() + say(n).slice(1);
+// An event's name for running text: quoted, without the "(May 2018)" tail.
+const evName = (k) => quote(EV[k].name.replace(/ \(.*\)$/, ""));
 
 // ---------- Layouts ----------
 const W = 13.333, M = 0.6;
@@ -224,20 +227,21 @@ s.addNotes([
 
 // 2. The problem
 const prob = H.filter((h) => h.event === demo.problem_event);
+const outlets = new Set(prob.map((h) => h.outlet)).size;
 s = add("Content with Picture", "Opening");
 s.addText(`The problem: one event, recorded ${say(prob.length)} times`, { placeholder: "title" });
 s.addText(paras([
   ...prob.map((h) => [h.headline, { bullet: true, paraSpaceAfter: 2 }]),
-  [`${say(prob.length)[0].toUpperCase() + say(prob.length).slice(1)} outlets, different words, one event. We want one group per event.`, { paraSpaceBefore: 10 }],
+  [`${Say(outlets)} outlet${outlets === 1 ? "" : "s"}, different words, one event. We want one group per event.`, { paraSpaceBefore: 10 }],
   [`Picture: our demo set, ${H.length} headlines. Each colour is one of the ${nEvents} events a panel of ${panel} people found.`, { paraSpaceBefore: 6 }],
 ]), { placeholder: "body" });
 s.addText(SOURCE, { placeholder: "source" });
 drawMap(s, PIC, RUN.balanced, { maxFont: 13 });
 s.addNotes([
-  `Here is one event: ${EV[demo.problem_event].name}.`,
-  `${prob.length} outlets reported it in ${prob.length} different ways.`,
+  `Here is one event: ${evName(demo.problem_event)}, ${EV[demo.problem_event].name.match(/\((.*)\)$/)[1]}.`,
+  `${Say(outlets)} outlet${outlets === 1 ? "" : "s"} reported it in ${say(prob.length)} different ways.`,
   "A person sees at once that it is one event. Comparing words would not: the headlines share few of them.",
-  `We want the system to put these ${prob.length} in one group.`,
+  `We want the system to put these ${say(prob.length)} in one group.`,
   `On the right is the demo set for today: ${H.length} real, public headlines about Facebook. A panel of ${panel} people`,
   `grouped them into ${nEvents} events; that is our correct answer, and each colour is one event.`,
   "The set is small and chosen to show the behaviour. It does not measure how often the system is wrong in production.",
@@ -374,7 +378,7 @@ s.addNotes([
   "Now the live part. Switch to the playground.",
   `Press 2 for Balanced: ${score("balanced").over_merged_pairs} pairs wrongly put together, ${score("balanced").missed_pairs} of ${total} duplicate pairs kept apart.`,
   `Press 1 for Strict: groups fall apart, ${score("strict").missed_pairs} of ${total} pairs kept apart. The amber arcs show events the system split.`,
-  `Press 3 for Loose: ${listJoin(demo.examples.over_merge.events.map((e) => EV[e].name))} end up in one group, the red outline: ${score("loose").over_merged_pairs} wrong pairs.`,
+  `Press 3 for Loose: ${listJoin(demo.examples.over_merge.events.map(evName))} end up in one group, the red outline: ${score("loose").over_merged_pairs} wrong pairs.`,
   "Then drag the two knobs: the result moves in steps, and the counts change with it.",
   "Hover a headline to show what the model reads and which group it landed in.",
   `Finish on the chart, bottom right: every setting we tried is one dot. ${perfect ? "One setting gets both counts to zero on this small set." : "No setting reaches the bottom-left corner, where both counts are zero."}`,
@@ -385,18 +389,24 @@ const ov = demo.examples.over_merge, un = demo.examples.under_merge;
 const ovIdx = H.map((h, i) => (ov.events.includes(h.event) ? i : -1)).filter((i) => i >= 0);
 const unIdx = H.map((h, i) => (h.event === un.event ? i : -1)).filter((i) => i >= 0);
 const name = (k) => k[0].toUpperCase() + k.slice(1);
+// "One day apart": the closest dates of two events' headlines.
+function daysApart([a, b]) {
+  const ds = (k) => H.filter((h) => h.event === k).map((h) => Date.parse(h.date));
+  const d = Math.min(...ds(a).flatMap((x) => ds(b).map((y) => Math.abs(x - y)))) / 864e5;
+  return d === 0 ? "Same day" : `${Say(d)} day${d === 1 ? "" : "s"} apart`;
+}
 s = add("Two Mistakes", "What the knobs do");
 s.addText("Two kinds of mistakes", { placeholder: "title" });
 s.addText(paras([
   bold("Wrongly put together", { fontSize: 18, paraSpaceAfter: 2 }),
   small("over-merge"),
-  `${name(ov.preset)} setting: ${listJoin(ov.events.map((e) => quote(EV[e].name.replace(/ \(.*\)$/, ""))))} share one group.`,
+  `${name(ov.preset)} setting: ${listJoin(ov.events.map(evName))} share one group.`,
   `Across the set: ${RUN[ov.preset].score.over_merged_pairs} pairs wrongly put together.`,
 ]), { placeholder: "over" });
 s.addText(paras([
   bold("Kept apart", { fontSize: 18, paraSpaceAfter: 2 }),
   small("under-merge"),
-  `${name(un.preset)} setting: the ${say(unIdx.length)} headlines of one event (${EV[un.event].name.replace(/ \(.*\)$/, "")}) land in ${say(new Set(unIdx.map((i) => RUN[un.preset].groups[i])).size)} groups.`,
+  `${name(un.preset)} setting: the ${say(unIdx.length)} headlines of ${evName(un.event)} land in ${say(new Set(unIdx.map((i) => RUN[un.preset].groups[i])).size)} groups.`,
   `Across the set: ${RUN[un.preset].score.missed_pairs} of ${total} duplicate pairs kept apart.`,
 ]), { placeholder: "under" });
 drawMap(s, { x: 4.55, y: 1.5, w: 3.8, h: 2.5 }, RUN[ov.preset], { only: ovIdx, links: true, outlines: true, mistakes: true, maxFont: 12 });
@@ -427,14 +437,15 @@ drawMap(s, { x: 4.55, y: 4.25, w: 3.8, h: 2.5 }, RUN[un.preset], { only: unIdx, 
     valAxisLineShow: false, catAxisLineColor: hexOf("lt2"),
     valGridLine: { color: hexOf("lt2"), size: 0.5 }, catGridLine: { style: "none" },
   });
-  s.addText(paras([`Each dot is one setting. Not shown: looser settings, with from ${Math.min(...off)} to ${Math.max(...off)} pairs wrongly put together.`]), { placeholder: "note" });
+  s.addText(paras([`Each dot is one setting. Not shown: looser settings with ${Math.min(...off)} to ${Math.max(...off)} pairs wrongly put together.`]), { placeholder: "note" });
 }
 s.addText(SOURCE, { placeholder: "source" });
 s.addNotes([
-  "There are two kinds of mistakes.",
-  `Wrongly put together, or over-merge: two different controversies end up in one group. At the ${ov.preset} setting, ${listJoin(ov.events.map((e) => EV[e].name))} land in one group.`,
-  `Same week, same hearing, different events. Across the set that is ${RUN[ov.preset].score.over_merged_pairs} wrong pairs.`,
-  `Kept apart, or under-merge: one controversy stays split over several groups. At the ${un.preset} setting, the ${say(unIdx.length)} headlines about ${EV[un.event].name} stay apart.`,
+  "There are two kinds of mistakes, and we count both in pairs of headlines.",
+  `Any two headlines of the same event are a duplicate pair; this set has ${total}. Any two headlines of different events in one group are a wrong pair.`,
+  `Wrongly put together, or over-merge: two different controversies end up in one group. At the ${ov.preset} setting, ${listJoin(ov.events.map(evName))} land in one group.`,
+  `${daysApart(ov.events)}, same hearing, different events. Across the set that is ${RUN[ov.preset].score.over_merged_pairs} wrong pairs.`,
+  `Kept apart, or under-merge: one controversy stays split over several groups. At the ${un.preset} setting, the ${say(unIdx.length)} headlines of ${evName(un.event)} stay apart.`,
   `Across the set, ${RUN[un.preset].score.missed_pairs} of the ${total} duplicate pairs are missed.`,
   "The chart shows every setting we tried. Moving left, fewer duplicates are missed, but more pairs are wrongly put together.",
   perfect ? "" : "No setting gets both counts to zero.",
