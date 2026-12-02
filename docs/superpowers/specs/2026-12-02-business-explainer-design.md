@@ -177,8 +177,11 @@ podman compose up -d
 4. **`render`**
    - Turns `demo.json` into:
      - `out/playground.html` (`build_playground.py`);
-     - `out/deck.pptx` (`build_deck.py`);
-     - `out/deck.pdf` (`soffice --headless --convert-to pdf`).
+     - `out/deck.pptx` (`build_deck.js`, pptxgenjs; it shares `geometry.js`
+       with the playground, so both draw outlines and mistakes the same way);
+     - `out/deck.pdf` (`soffice --headless --convert-to pdf`);
+   - then runs `node --test`: the drawing, template-readiness and materials
+     checks (§12).
    - It needs no database and no API.
 
 `explainer/out/` and `explainer/.cache/` are git-ignored.
@@ -245,11 +248,14 @@ below only show the shape of the file.
   "examples": {
     "over_merge": {"preset": "loose", "events": ["apology", "livestream"]},
     "under_merge": {"preset": "strict", "event": "pay"}
-  }
+  },
+  "discussion": {"pair": [5, 7], "together": 1, "panel": 5}
 }
 ```
 
 **Field rules:**
+- **`discussion`** is the slide 8 pair: `together` of the `panel` people put
+  both headlines in one group, counted per person from HLGD's annotations.
 - **`model_text`** is the headline as the embed stage feeds it to the model,
   with the company name removed.
   - The database stores only a hash of that input, so `sweep.py` computes
@@ -369,13 +375,16 @@ on the left to "looser" on the right, and shows no numbers:
 
 ### Format
 
-- 16:9, built with python-pptx from its default template.
+- 16:9 (13.33 × 7.5 in), built with pptxgenjs. (Revised from python-pptx so
+  the deck reuses the playground's `geometry.js`.)
 - Plain on purpose, so a company template can be applied later:
-  - Every slide uses a standard layout (Title Slide, Title and Content, Title
-    Only) with placeholders.
+  - Every slide uses a named layout with placeholders: Title Slide, Title and
+    Content, Content with Picture, Section Header, Two Mistakes, Comparison.
+    Text outside placeholders is only labels inside the graph pictures
+    (shape names start with `graph:`).
   - Text uses the theme fonts only.
-  - Colours come from theme slots: accents 1–6 for events, `tx1` and `bg1`
-    for neutrals.
+  - Colours come from theme slots: accents 1–6 for events 1–6, `bg2` for
+    the seventh (colour slot 0), `tx1`, `tx2` and `bg1` for neutrals.
   - The only fixed colours are the two mistake colours, red and amber.
 - **The graph pictures are native shapes:** 15 circles, connectors and
   outlines drawn from `demo.json`. They recolour with a template and stay
@@ -418,9 +427,15 @@ on the left to "looser" on the right, and shows no numbers:
    - The trade-off chart, with the three presets marked.
 8. **The decision.**
    - Which mistake is less bad for us?
-   - Discussion point: "digital gangsters" against "UK lawmakers say Facebook
-     broke privacy laws". The panel itself split on whether these are the
-     same controversy.
+   - Discussion point: `demo.json` `discussion`, the pair in
+     `selection.json` `discussion`: "Facebook violated data privacy laws say
+     UK lawmakers in new report" and "UK lawmakers slam Facebook, recommend
+     stiffer regulation". Only 1 of the 5 panel members put them in one
+     group (`hlgd.panel_agreement`).
+     - Revised from "digital gangsters" against the privacy-law event: that
+       split holds across the 109-headline pool, but among the 15 demo
+       headlines no panel member linked the two, so the slide could not show
+       it.
    - Their answer sets `max_over_merged_pairs` for tuning.
    - Next step: tune on one of our own curated business groups.
 

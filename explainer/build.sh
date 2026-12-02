@@ -59,9 +59,16 @@ case "${1:-}" in
         ;;
     render)
         mkdir -p explainer/out
+        [ -d explainer/node_modules ] || (cd explainer && npm ci --no-audit --no-fund)
         py explainer/build_playground.py
-        py explainer/build_deck.py
-        "$SOFFICE" --headless --convert-to pdf --outdir explainer/out explainer/out/deck.pptx >/dev/null
+        node explainer/build_deck.js
+        # A private profile, so a LibreOffice window that is already open does not block the export.
+        profile="$(mktemp -d)"
+        "$SOFFICE" -env:UserInstallation="file://$profile" --headless \
+            --convert-to pdf --outdir explainer/out explainer/out/deck.pptx >/dev/null 2>&1
+        rm -rf "$profile"
+        [ -s explainer/out/deck.pdf ] || { echo "PDF export failed" >&2; exit 1; }
+        (cd explainer && node --test)   # drawing, template-readiness and materials checks
         echo "wrote explainer/out/playground.html, deck.pptx, deck.pdf"
         ;;
     *)

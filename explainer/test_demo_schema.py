@@ -29,6 +29,7 @@ def minimal():
         "slide_pairs": {"close": [0, 1], "far": [0, 1]},
         "examples": {"over_merge": {"preset": "loose", "events": ["pay"]},
                      "under_merge": {"preset": "strict", "event": "pay"}},
+        "discussion": {"pair": [0, 1], "together": 1, "panel": 5},
     }
 
 
@@ -59,6 +60,12 @@ class ValidateTest(unittest.TestCase):
 
     def test_headline_event_must_be_a_known_event(self):
         self.broken(lambda d: d["headlines"][0].__setitem__("event", "nope"))
+
+    def test_discussion_pair_must_be_headline_indices(self):
+        self.broken(lambda d: d["discussion"].update(pair=[0, 2]))
+
+    def test_discussion_count_cannot_exceed_the_panel(self):
+        self.broken(lambda d: d["discussion"].update(together=6))
 
     def test_preset_must_name_a_grid_point(self):
         self.broken(lambda d: d["presets"].__setitem__("loose", {"t": 3, "r": 3}))

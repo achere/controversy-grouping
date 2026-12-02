@@ -44,3 +44,10 @@ def facebook_rows(records):
             "annotations": [r[f"annot_{k}_group"] for k in range(1, 6)],
         })
     return out
+
+
+def panel_agreement(a, b):
+    """(people who put rows a and b in one group, people on the panel).
+    Group ids are per person, so they are compared person by person."""
+    pairs = list(zip(a["annotations"], b["annotations"]))
+    return sum(x == y for x, y in pairs), len(pairs)

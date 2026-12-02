@@ -24,6 +24,7 @@ from demo_schema import validate  # noqa: E402
 from grid import (BuildCheckError, check_presets, examples, find_trap, grid_values,  # noqa: E402
                   pick_presets, renumber)
 from layout import groupings_of, place  # noqa: E402
+from hlgd import panel_agreement  # noqa: E402
 from strip import clean, content_hash, parse_input_version  # noqa: E402
 
 SELECTION = HERE / "selection.json"
@@ -139,6 +140,8 @@ def main():
         "presets": preset_keys,
         "slide_pairs": {k: [index[c] for c in v] for k, v in sel["slide_pairs"].items()},
         "examples": ex,
+        "discussion": dict(zip(("together", "panel"), panel_agreement(*(pool[c] for c in sel["discussion"]))),
+                           pair=[index[c] for c in sel["discussion"]]),
         "problem_event": sel["problem_event"],
         "trap": sel["trap"],
     }

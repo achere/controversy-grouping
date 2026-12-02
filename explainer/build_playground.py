@@ -7,6 +7,7 @@ from pathlib import Path
 from demo_schema import validate
 
 HERE = Path(__file__).resolve().parent
+PAGE_KEYS = ("events", "headlines", "grid", "runs", "presets")
 
 
 def main():
@@ -16,8 +17,11 @@ def main():
     for marker in ("/*GEOMETRY*/", "/*DEMO*/"):
         if page.count(marker) != 1:
             raise SystemExit(f"template must contain {marker} exactly once")
+    # Only what the page draws: meta (which names the embedding model) and the
+    # deck-only keys stay out of the materials (spec §10).
+    page_data = {k: demo[k] for k in PAGE_KEYS}
     # "</" inside inlined JSON could close the <script> early.
-    data = json.dumps(demo, separators=(",", ":")).replace("</", "<\\/")
+    data = json.dumps(page_data, separators=(",", ":")).replace("</", "<\\/")
     page = page.replace("/*GEOMETRY*/", (HERE / "geometry.js").read_text())
     page = page.replace("/*DEMO*/", data)
     out = HERE / "out" / "playground.html"

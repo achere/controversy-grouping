@@ -2,7 +2,7 @@
 renderers (spec §6). The renderers call validate() before they draw."""
 
 TOP = ("meta", "events", "headlines", "similarity", "grid", "runs", "presets",
-       "slide_pairs", "examples")
+       "slide_pairs", "examples", "discussion")
 HEADLINE = ("id", "event", "label", "headline", "model_text", "outlet", "date", "x", "y")
 SCORE = ("over_merged_pairs", "missed_pairs", "predicted_clusters", "curated_groups",
          "curated_pairs", "precision", "recall")
@@ -49,3 +49,6 @@ def validate(doc):
     for name in ("close", "far"):
         pair = doc["slide_pairs"][name]
         _need(len(pair) == 2 and all(0 <= i < n for i in pair), f"slide pair {name!r} out of range")
+    disc = doc["discussion"]
+    _need(len(disc["pair"]) == 2 and all(0 <= i < n for i in disc["pair"]), "discussion pair out of range")
+    _need(0 <= disc["together"] <= disc["panel"], "discussion: together must be between 0 and the panel size")

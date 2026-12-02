@@ -1,6 +1,6 @@
 import unittest
 
-from hlgd import facebook_rows
+from hlgd import facebook_rows, panel_agreement
 
 
 def rec(tl, headline, group, url="https://www.example.com/a", date="2018-05-22"):
@@ -9,6 +9,19 @@ def rec(tl, headline, group, url="https://www.example.com/a", date="2018-05-22")
     for k in range(1, 6):
         r[f"annot_{k}_group"] = str(group)
     return r
+
+
+class PanelAgreementTest(unittest.TestCase):
+    def test_counts_people_who_put_both_headlines_in_one_group(self):
+        a = {"annotations": ["76", "101", "71", "66", "93"]}
+        b = {"annotations": ["78", "105", "71", "68", "97"]}
+        self.assertEqual(panel_agreement(a, b), (1, 5))
+
+    def test_group_ids_are_compared_per_person_not_across_people(self):
+        # Person 1 uses id "7" for a group person 2 calls "8": no agreement across them.
+        a = {"annotations": ["7", "8"]}
+        b = {"annotations": ["8", "7"]}
+        self.assertEqual(panel_agreement(a, b), (0, 2))
 
 
 class FacebookRowsTest(unittest.TestCase):

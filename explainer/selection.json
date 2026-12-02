@@ -28,5 +28,6 @@
   ],
   "slide_pairs": {"close": [1287, 1297], "far": [1230, 1396]},
   "problem_event": "apology",
-  "trap": ["apology", "livestream"]
+  "trap": ["apology", "livestream"],
+  "discussion": [1378, 1383]
 }

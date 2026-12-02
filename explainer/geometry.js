@@ -10,7 +10,7 @@
   // scales it). Unit-box positions come from layout.py, whose LABEL_BOX is
   // labelWidth / xs wide and one row (> 2 * pad) tall.
   const MAP = { w: 1000, h: 640, x0: 30, xs: 620, y0: 30, ys: 540,
-                pad: 16, dot: 9, font: 21, labelGap: 16, labelWidth: 345 };
+                pad: 16, dot: 9, font: 21, labelGap: 22, labelWidth: 345 };
   const mapPoint = (h) => [MAP.x0 + h.x * MAP.xs, MAP.y0 + h.y * MAP.ys];
 
   // Point in a convex polygon wound the way convexHull winds it.
