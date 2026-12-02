@@ -120,7 +120,8 @@ def main():
     ex = examples(by_key[presets["loose"]], by_key[presets["strict"]], event_keys, events_of, prefer=(a, b))
 
     preset_keys = {k: {"t": v[0], "r": v[1]} for k, v in presets.items()}
-    pos = place(sim, events_of, groupings_of(runs, preset_keys))
+    # The stored (rounded) similarity, so `layout.py data/demo.json` reproduces these positions.
+    pos = place(sim.round(4), events_of, groupings_of(runs, preset_keys))
     with psycopg.connect(url) as conn:
         embedded_at = conn.execute("SELECT max(updated_at) FROM controversy_embeddings").fetchone()[0]
     demo = {
