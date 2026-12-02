@@ -87,8 +87,10 @@ def find_trap(runs, headline_events, a, b):
     return None
 
 
-def examples(loose, strict, events, headline_events, prefer=("apology", "livestream")):
-    """The over-merge shown at Loose and the under-merge shown at Strict (spec §7)."""
+def examples(loose, strict, events, headline_events, prefer=("apology", "livestream"), prefer_under=None):
+    """The over-merge shown at Loose and the under-merge shown at Strict (spec §7).
+    prefer_under wins a tie for most missed pairs, never against an event that
+    misses more."""
     order = {e: i for i, e in enumerate(events)}
     mixed = []
     for g, c in sorted(_group_events(loose["groups"], headline_events).items()):
@@ -107,6 +109,6 @@ def examples(loose, strict, events, headline_events, prefer=("apology", "livestr
     worst = max(missed.values())
     if worst == 0:
         raise BuildCheckError("strict splits no event")
-    under_event = next(e for e in events if missed[e] == worst)
+    under_event = prefer_under if missed.get(prefer_under) == worst else next(e for e in events if missed[e] == worst)
     return {"over_merge": {"preset": "loose", "events": over_events},
             "under_merge": {"preset": "strict", "event": under_event}}

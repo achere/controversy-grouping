@@ -469,7 +469,7 @@ s.addText(paras(["Looser setting. More duplicates are grouped.", "Some groups mi
 }
 s.addText(paras([
   bold("People disagree at the edges too", { paraSpaceAfter: 4 }),
-  `Only ${demo.discussion.together} of our ${panel} panel members put ${quote(H[da].headline)} and ${quote(H[db].headline)} in one group.`,
+  `Only ${demo.discussion.together} of the ${panel} panel members put ${quote(H[da].headline)} and ${quote(H[db].headline)} in one group.`,
   ["Your answer sets the limit on wrong merges when we tune the settings.", { paraSpaceBefore: 8 }],
   small("Technical name: max_over_merged_pairs"),
   bold("Next: tune on one of our own curated business groups.", { paraSpaceBefore: 8 }),
@@ -479,7 +479,10 @@ s.addNotes([
   "So, the decision.",
   "If wrong merges are worse for us, for example because a mixed group could mislead an analysis, we choose a stricter setting and accept that analysts merge some duplicates by hand.",
   "If missed duplicates are worse, for example because duplicates inflate counts, we choose a looser setting and accept some mixed groups.",
-  `Even people disagree at the edges: only ${demo.discussion.together} of our ${panel} panel members put these two headlines in one group.`,
+  `Even people disagree at the edges: only ${demo.discussion.together} of the ${panel} panel members put these two headlines in one group.`,
+  bal.groups[da] !== bal.groups[db]
+    ? "The balanced setting keeps these two apart, and our count calls that a miss, because the correct answer we use puts them in one event. So some of the misses we count are cases where people disagree too."
+    : "The balanced setting puts these two together, as the correct answer we use does.",
   "Your answer becomes a limit on wrong merges when we tune the two knobs.",
   "Next step: we tune on one of our own curated business groups and come back with the numbers.",
 ].join(" "));

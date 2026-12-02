@@ -423,7 +423,10 @@ on the left to "looser" on the right, and shows no numbers:
 6. **Live: what the knobs do.** Switch to the playground.
 7. **Two kinds of mistakes.**
    - Over-merge: `examples.over_merge`, drawn at Loose.
-   - Under-merge: `examples.under_merge`, drawn at Strict.
+   - Under-merge: `examples.under_merge`, drawn at Strict. `selection.json`
+     `under_merge` (`pay`) wins a tie for most missed pairs: the panel agreed on
+     its headlines (5/5, 4/5), so splitting them is a clear mistake. The
+     privacy-law event, which also ties, is the slide 8 discussion case.
    - The trade-off chart, with the three presets marked.
 8. **The decision.**
    - Which mistake is less bad for us?

@@ -113,6 +113,19 @@ class ExamplesTest(unittest.TestCase):
         got = examples(loose, strict, EVENTS, HEADLINE_EVENTS)
         self.assertEqual(got["under_merge"], {"preset": "strict", "event": "violated"})
 
+    def test_under_merge_takes_the_preferred_event_when_it_ties_for_most_missed(self):
+        loose = {"groups": [0, 0, 1, 1, 1, 0, 0]}
+        strict = {"groups": [0, 1, 2, 2, 3, 4, 5]}
+        got = examples(loose, strict, EVENTS, HEADLINE_EVENTS, prefer_under="pay")
+        self.assertEqual(got["under_merge"], {"preset": "strict", "event": "pay"})
+
+    def test_under_merge_ignores_a_preferred_event_that_misses_fewer_pairs(self):
+        # Strict keeps pay together: preferring it must not show an event that is not split.
+        loose = {"groups": [0, 0, 1, 1, 1, 0, 0]}
+        strict = {"groups": [0, 1, 2, 2, 3, 4, 4]}
+        got = examples(loose, strict, EVENTS, HEADLINE_EVENTS, prefer_under="pay")
+        self.assertEqual(got["under_merge"], {"preset": "strict", "event": "violated"})
+
 
 if __name__ == "__main__":
     unittest.main()

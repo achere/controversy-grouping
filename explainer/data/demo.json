@@ -30091,7 +30091,7 @@
   },
   "under_merge": {
    "preset": "strict",
-   "event": "violated"
+   "event": "pay"
   }
  },
  "discussion": {

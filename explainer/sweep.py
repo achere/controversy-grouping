@@ -117,7 +117,8 @@ def main():
     if find_trap(runs, events_of, a, b) is None:
         raise BuildCheckError(f"check 4: no run puts {a} and {b} together")
     event_keys = [e["key"] for e in sel["events"]]
-    ex = examples(by_key[presets["loose"]], by_key[presets["strict"]], event_keys, events_of, prefer=(a, b))
+    ex = examples(by_key[presets["loose"]], by_key[presets["strict"]], event_keys, events_of, prefer=(a, b),
+                  prefer_under=sel.get("under_merge"))
 
     preset_keys = {k: {"t": v[0], "r": v[1]} for k, v in presets.items()}
     # The stored (rounded) similarity, so `layout.py data/demo.json` reproduces these positions.
