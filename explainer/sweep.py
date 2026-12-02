@@ -23,7 +23,7 @@ from score import score  # noqa: E402  (tune/)
 from demo_schema import validate  # noqa: E402
 from grid import (BuildCheckError, check_presets, examples, find_trap, grid_values,  # noqa: E402
                   pick_presets, renumber)
-from layout import mds_positions, separate  # noqa: E402
+from layout import groupings_of, place  # noqa: E402
 from strip import clean, content_hash, parse_input_version  # noqa: E402
 
 SELECTION = HERE / "selection.json"
@@ -33,7 +33,6 @@ OUT = HERE / "data" / "demo.json"
 BG = 1
 KNN_K, SEED, DIMS = 25, 42, 1536
 MANAGED = {"SIM_THRESHOLD", "LEIDEN_RESOLUTION", "KNN_K", "LEIDEN_SEED"}
-LABEL_BOX = (0.17, 0.05)  # label footprint in unit-box coordinates
 SCORE_KEYS = ("over_merged_pairs", "predicted_clusters", "curated_groups", "curated_pairs",
               "precision", "recall")
 
@@ -119,7 +118,8 @@ def main():
     event_keys = [e["key"] for e in sel["events"]]
     ex = examples(by_key[presets["loose"]], by_key[presets["strict"]], event_keys, events_of, prefer=(a, b))
 
-    pos = separate(mds_positions(sim), LABEL_BOX)
+    preset_keys = {k: {"t": v[0], "r": v[1]} for k, v in presets.items()}
+    pos = place(sim, events_of, groupings_of(runs, preset_keys))
     with psycopg.connect(url) as conn:
         embedded_at = conn.execute("SELECT max(updated_at) FROM controversy_embeddings").fetchone()[0]
     demo = {
@@ -136,7 +136,7 @@ def main():
         "similarity": sim.round(4).tolist(),
         "grid": {"sim_threshold": values, "leiden_resolution": values},
         "runs": runs,
-        "presets": {k: {"t": v[0], "r": v[1]} for k, v in presets.items()},
+        "presets": preset_keys,
         "slide_pairs": {k: [index[c] for c in v] for k, v in sel["slide_pairs"].items()},
         "examples": ex,
         "problem_event": sel["problem_event"],

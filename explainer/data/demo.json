@@ -54,8 +54,8 @@
    "model_text": "Zuckerberg to apologise to EU lawmakers over data leak",
    "outlet": "reuters.com",
    "date": "2018-05-22",
-   "x": 0.4815,
-   "y": 0.1
+   "x": 0.4574,
+   "y": 0.2892
   },
   {
    "id": 1287,
@@ -65,8 +65,8 @@
    "model_text": "Zuckerberg apologises to European Parliament for 'harm'",
    "outlet": "bbc.co.uk",
    "date": "2018-05-22",
-   "x": 0.4326,
-   "y": 0.05
+   "x": 0.4574,
+   "y": 0.2192
   },
   {
    "id": 1297,
@@ -76,8 +76,8 @@
    "model_text": "I'm sorry,' Zuckerberg tells EU Parliament",
    "outlet": "france24.com",
    "date": "2018-05-22",
-   "x": 0.5808,
-   "y": 0.0
+   "x": 0.4574,
+   "y": 0.1492
   },
   {
    "id": 1269,
@@ -87,8 +87,8 @@
    "model_text": "Zuckerberg agrees to live-stream EU parliament hearing",
    "outlet": "france24.com",
    "date": "2018-05-21",
-   "x": 0.2408,
-   "y": 0.0065
+   "x": 0.3874,
+   "y": 0.0792
   },
   {
    "id": 1274,
@@ -98,8 +98,8 @@
    "model_text": "Mark Zuckerberg's Testimony to EU Parliament to Be Webstreamed",
    "outlet": "bloomberg.com",
    "date": "2018-05-21",
-   "x": 0.4108,
-   "y": 0.0
+   "x": 0.3874,
+   "y": 0.0092
   },
   {
    "id": 1378,
@@ -109,8 +109,8 @@
    "model_text": "violated data privacy laws say UK lawmakers in new report",
    "outlet": "cnn.com",
    "date": "2019-02-17",
-   "x": 1.0,
-   "y": 0.5443
+   "x": 0.9732,
+   "y": 0.6392
   },
   {
    "id": 1386,
@@ -120,8 +120,8 @@
    "model_text": "British MPs say 'knowingly' violated data privacy laws",
    "outlet": "aljazeera.com",
    "date": "2019-02-18",
-   "x": 1.0,
-   "y": 0.4809
+   "x": 0.9732,
+   "y": 0.5692
   },
   {
    "id": 1383,
@@ -131,8 +131,8 @@
    "model_text": "UK lawmakers slam , recommend stiffer regulation",
    "outlet": "apnews.com",
    "date": "2019-02-18",
-   "x": 0.83,
-   "y": 0.4943
+   "x": 0.9732,
+   "y": 0.7092
   },
   {
    "id": 1380,
@@ -142,8 +142,8 @@
    "model_text": "labelled 'digital gangsters' by fake news report",
    "outlet": "theguardian.com",
    "date": "2019-02-18",
-   "x": 0.8153,
-   "y": 0.6566
+   "x": 0.8152,
+   "y": 0.7792
   },
   {
    "id": 1396,
@@ -153,8 +153,8 @@
    "model_text": "Mark Zuckerberg calls for regulation of the internet",
    "outlet": "cnn.com",
    "date": "2019-03-30",
-   "x": 0.3299,
-   "y": 0.2397
+   "x": 0.327,
+   "y": 0.4292
   },
   {
    "id": 1400,
@@ -164,8 +164,8 @@
    "model_text": "Mark Zuckerberg asks governments to help control internet content",
    "outlet": "bbc.co.uk",
    "date": "2019-03-30",
-   "x": 0.324,
-   "y": 0.1897
+   "x": 0.327,
+   "y": 0.3592
   },
   {
    "id": 1230,
@@ -175,8 +175,8 @@
    "model_text": "CEO Zuckerberg's 2017 pay rose 54 percent to $8.9 million",
    "outlet": "reuters.com",
    "date": "2018-04-13",
-   "x": 0.0091,
-   "y": 0.6013
+   "x": 0.0608,
+   "y": 0.7514
   },
   {
    "id": 1231,
@@ -186,8 +186,8 @@
    "model_text": "Zuckerberg's compensation jumps to $8.7 million as security costs soar",
    "outlet": "reuters.com",
    "date": "2018-04-13",
-   "x": 0.0,
-   "y": 0.6531
+   "x": 0.0608,
+   "y": 0.8214
   },
   {
    "id": 1232,
@@ -197,8 +197,8 @@
    "model_text": "CEO's compensation jumps to $8.9 million as security costs soar",
    "outlet": "reuters.com",
    "date": "2018-04-13",
-   "x": 0.1735,
-   "y": 1.0
+   "x": 0.0608,
+   "y": 0.8914
   },
   {
    "id": 1238,
@@ -209,7 +209,7 @@
    "outlet": "bbc.co.uk",
    "date": "2018-04-18",
    "x": 0.5201,
-   "y": 0.4125
+   "y": 0.4992
   }
  ],
  "similarity": [

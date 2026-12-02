@@ -1,0 +1,11 @@
+{
+  "name": "controversy-explainer",
+  "private": true,
+  "description": "Deck builder for the business explainer (see build.sh).",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "pptxgenjs": "3.12.0"
+  }
+}
