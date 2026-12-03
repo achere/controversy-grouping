@@ -179,6 +179,14 @@ which is safe only because that database is scratch.
   for postgres and stays `gemini-embedding-001` for HLGD. The FreeLLMAPI
   Keychain lookup runs only for HLGD. `EMBED_MAX_TOKENS` defaults to 8191, as
   in `ingest`.
+  - The content hash covers the exact `EMBED_MODEL` string, `EMBED_DIMENSIONS`
+    and the `EMBED_MAX_TOKENS` cut. These must equal the values production
+    embedded with. Production may use a deployment name or another token
+    limit. If any value differs, all 15 hashes mismatch and the stale path
+    runs.
+  - `PICKING.md` tells the LLM to copy the three values from the production
+    pipeline's environment. `pipeline_runs.embed_dimensions` confirms the
+    dimensions.
 - No outlet or date: production has no such columns in this repo's schema.
 
 ### Body text
@@ -229,8 +237,11 @@ tuning database for HLGD. Nothing is written. It runs in seconds.
    far record is in it.
 6. Compare: sim(anchor, close) ≤ sim(anchor, far).
 7. A label or compare title is longer than §5 allows.
-8. Postgres source with a `discussion` role.
-9. HLGD: the events do not match the panel's `global_group`.
+8. A title that a slide quotes (the problem event's three, the compare
+   records) has a number like `0.5`. `deck.test.js` fails any such number as
+   a knob value, so the pick must avoid it. This check uses the same pattern.
+9. Postgres source with a `discussion` role.
+10. HLGD: the events do not match the panel's `global_group`.
 
 **Warnings** (guesses about what `sweep` will show):
 - Another event is nearer the problem event than the trap event is. Nearness
@@ -246,6 +257,13 @@ each record's nearest record in another event.
 `sweep.py <dataset>` (with `TUNING_URL` from `build.sh`), source-neutral:
 headline text, outlet and date come from `seed.py`'s pool for HLGD, and from
 the scratch source database for postgres.
+
+- **Business group:** today `build.sh` exports `BG_RMPM_ID=1`, and `sweep.py`
+  has `BG = 1`, which it passes to `make_pipeline` and to `read_edges`. Both
+  come from `selection.source` instead: `bg_rmpm_id` for postgres, 1 for HLGD.
+  With a fixed 1, a real group would read no edges, every run would put each
+  record alone, and check 3 would fail with a misleading message.
+- **Run folders:** `RUNS_DIR` becomes `.cache/runs/<dataset>/`.
 
 **Checks** (the base spec §11, changed):
 - **1, 2, 3, 5:** unchanged. Check 5 uses `build_input` (§4).
@@ -270,9 +288,14 @@ the scratch source database for postgres.
 
 **HLGD rebuild:** the compare pair and the format change, so
 `datasets/hlgd/demo.json` is rebuilt with `build.sh sweep hlgd`. That needs
-Podman and FreeLLMAPI, as today. The scratch databases already hold the
-embeddings, so it should not need to embed again. Positions and runs should
-come out unchanged. Only the new fields and `compare` differ.
+Podman and FreeLLMAPI, as today.
+- First confirm that `controversies_explainer` still holds the 15 Gemini
+  embeddings with current content hashes.
+- If it does, nothing is embedded again. Positions, runs, presets and every
+  number in the materials should come out unchanged. Only the new fields and
+  `compare` differ. Diff the old and new `demo.json` to prove it.
+- If the embeddings must be made again, the vectors can drift and change the
+  presets and the numbers. Stop and tell the user before continuing.
 
 ## 8. The LLM brief: `explainer/PICKING.md`
 
@@ -287,7 +310,8 @@ Written in ASD-STE100, for an LLM that works without help. Contents:
    - Do not edit `demo.json`. If a check fails, change the picks.
    - Do not run `sweep` before the user confirms the grouping.
 3. **Setup:**
-   - The environment variables.
+   - The environment variables. Copy `EMBED_MODEL`, `EMBED_DIMENSIONS` and
+     `EMBED_MAX_TOKENS` from the production pipeline's environment (§4).
    - Creating `explainer/datasets/<name>/`.
    - A local Postgres with pgvector for the scratch databases (`podman compose
      up -d` or `EXPLAINER_PG`).
@@ -321,7 +345,7 @@ Written in ASD-STE100, for an LLM that works without help. Contents:
 |---|---|---|
 | 1 | Title | — |
 | 2 | The problem | Wording from `wording`. "Three outlets, different words, one event" only when outlets exist, else "Different words, one event". The date in the notes only when the event name has one. |
-| 3 | Step 1: meaning | Both pairs start with the anchor: anchor + close on top, anchor + far below. Quotes are `model_title`. Caption from `far_reason`. |
+| 3 | Step 1: meaning | Both pairs start with the anchor: anchor + close on top, anchor + far below. Quotes are `model_title`. Caption from `far_reason`. Label and notes follow "Titles and bodies" below. |
 | 4 | **Knob 1: the similarity threshold** (new) | See below. |
 | 5 | Step 2: links | "Similarity bar" → "similarity threshold" in body, notes and the technical-name line. |
 | 6 | Step 3: groups | The A–B–C drawing is removed. The text stays. |
@@ -355,6 +379,20 @@ Written in ASD-STE100, for an LLM that works without help. Contents:
     bars, so a test can find them.
 - **Notes:** what the line is, why the top pair links and the bottom does
   not, and that moving the knob moves the line.
+
+### Titles and bodies on slides 3 and 4
+
+Today slide 3's picture is labelled "What the model reads (company name
+removed)", and its notes say "The quotes on the right are exactly what the
+model reads." The quotes are titles only. The bars measure the similarity of
+the full model text.
+- **No body** (HLGD): the label and the note stay as they are. They are true.
+- **Any compare record has a body:** the label becomes "Titles (company name
+  removed). The model also reads the body." The note becomes "The quotes are
+  the titles. The model also reads each record's body, and the bars measure
+  the whole text."
+- Slide 4 uses the same label.
+- `words.js` chooses the phrase, so the fixture test covers both cases.
 
 ### Wording shared by both renderers: `explainer/words.js`
 
@@ -407,7 +445,10 @@ reports" becomes "The event a record belongs to, in the correct answer".
 - the wording is swapped;
 - outlets, dates and the discussion pair are removed;
 - the event names lose their dates;
-- "Facebook" and "Zuckerberg" in the texts and labels become other names.
+- "Facebook" and "Zuckerberg" in the texts and labels become other names;
+- each record gets a short body, so `model_text` is longer than
+  `model_title`, and the slide 3 and 4 label takes its body form (§9). A test
+  asserts that label.
 
 `build.sh render` builds the fixture's deck and playground (no PDF) and runs
 the Node checks on it too, with `EXPLAINER_OUT` set to the fixture's `out/`
