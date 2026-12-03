@@ -35,6 +35,11 @@ Two changes to the business explainer (`explainer/`).
 - Playground: remove the "Every setting we tried" chart, the event list under
   the map and the table view. The amber "kept apart" marks are solid, not
   dashed.
+- The other machine has no Podman. It reaches a Postgres instance through a
+  port-forward. That instance is not production. One schema on it holds a
+  copy of the production controversy data: this is the source. The explainer
+  gets its own schema on the same instance for its scratch tables (§4).
+- The slide text stays in `build_deck.js`. No Markdown source for it.
 
 ### Defaults chosen in the design (the user did not object)
 
@@ -58,7 +63,7 @@ explainer/datasets/
   <name>/          ignored: selection.json, demo.json, out/
 ```
 
-- `<name>` matches `[a-z0-9_]+`, because it becomes part of database names.
+- `<name>` matches `[a-z0-9_]+`, because it becomes part of a schema name.
 - `.gitignore`: `explainer/datasets/*`, `!explainer/datasets/hlgd/`,
   `explainer/datasets/hlgd/out/`. Remove `/explainer/out/`.
 - Moves: `explainer/selection.json` → `explainer/datasets/hlgd/selection.json`;
@@ -75,11 +80,14 @@ defaults to `hlgd`.
 | `sweep` | any | Seeds the picks, runs the knob grid, writes `demo.json` (§7) |
 | `render` | any | `demo.json` → `out/`, then the tests (§11) |
 
-**Scratch databases:** HLGD keeps `explainer_source` and
-`controversies_explainer`, which already hold its embeddings. Any other
-dataset uses `explainer_source_<name>` and `controversies_explainer_<name>`.
-This is necessary because `tune/prepare.sh` refuses a tuning database that
-holds another business group.
+**Scratch storage:**
+- **HLGD:** unchanged. It uses the local Podman databases `explainer_source`
+  and `controversies_explainer`, which already hold its embeddings.
+- **Postgres datasets:** one schema, `explainer_<name>`, in the database that
+  `EXPLAINER_SCRATCH_URL` names. This can be the same database as the source.
+  The build creates the schema if it is missing. It needs the CREATE
+  privilege on that database and pgvector installed there. No Podman.
+  Section 4 gives the details and the guards.
 
 ## 3. `selection.json`
 
@@ -154,22 +162,67 @@ which is safe only because that database is scratch.
 
 ### Postgres (real data)
 
-- **`EXPLAINER_SOURCE_URL`** names the real database. Every connection to it
-  is read-only (psycopg `conn.read_only = True`, or
-  `PGOPTIONS='-c default_transaction_read_only=on'` for psql).
-- **Never the same database.** Before anything is written, the build compares
-  the server identity of `EXPLAINER_SOURCE_URL` with each scratch database,
-  as `tune/prepare.sh` does. It stops if they match.
-- **Seeding** (`seed_db.py`, new):
-  1. Reads `id, bg_rmpm_id, title, body, bg_rmpm_name` and the
-     `controversy_embeddings` rows (`controversy_id, bg_rmpm_id, embedding,
-     content_hash, updated_at`) for the 15 ids.
-  2. Writes the rows into the dataset's scratch source database. It replaces
-     what was there before.
-  3. Runs the schema stage on the dataset's tuning database and writes the
-     embedding rows there.
-  4. `tune/prepare.sh` runs as today with `BG_RMPM_ID` from `source`. Its
-     embed stage finds every content hash current and calls no API.
+**Settings** (environment, set by the user on the other machine):
+- `EXPLAINER_SOURCE_URL`, `EXPLAINER_SOURCE_SCHEMA`: the database and the
+  schema that hold the copy of the production data. Every connection to the
+  source is read-only (`default_transaction_read_only=on`). Its search path is
+  the source schema, then the pgvector schema.
+- `EXPLAINER_SCRATCH_URL`: the database that holds the scratch schema
+  `explainer_<name>`. It may equal `EXPLAINER_SOURCE_URL`.
+
+**Search path.** The pipeline's SQL names its tables without a schema: Go
+ingest, `cluster.py` and `tune/`. For a postgres dataset, `build.sh` exports
+`PGOPTIONS='-c search_path=explainer_<name>,<pgvector schema>'`, so every
+scratch connection resolves the tables in the scratch schema. pgx and libpq
+both read `PGOPTIONS`, and `tune/pipeline.py` passes the environment to its
+subprocesses. Source connections set their own `options`, which wins over
+the environment.
+
+**Why guards.** pgvector often lives in `public`, so `public` is often on the
+search path. If a table were missing from the scratch schema, a statement
+would fall back to `public`. `tune/tuning_db.reset` runs
+`UPDATE controversies SET cluster_id = NULL` and
+`TRUNCATE analyses_controversies`, and the schema stage runs
+`DROP INDEX IF EXISTS idx_embeddings_hnsw`. Against the copy schema these
+would destroy data.
+
+**Guards:**
+- **Different schemas.** `explainer_<name>` must differ from
+  `EXPLAINER_SOURCE_SCHEMA`.
+- **Before the schema stage:** under the scratch search path,
+  `to_regclass('idx_embeddings_hnsw')` must be null or inside the scratch
+  schema. Otherwise the build stops: the `DROP INDEX` would reach another
+  schema.
+- **Tables resolve to the scratch schema.** All 7 tables (`controversies`,
+  `controversy_embeddings`, `controversy_edges`, `controversy_clusters`,
+  `pipeline_runs`, `analyses_controversies`, `tuning_marker`) must resolve to
+  `current_schema()`.
+  - This check is added to `tune/tuning_db._check`, so it runs before every
+    reset and every export in every sweep run.
+  - In an ordinary tuning database all 7 tables are in `public`, which is
+    `current_schema()`, so the tuning harness still passes.
+  - `seed_db.py` also runs it after the schema stage.
+
+**Seeding** (`seed_db.py`, new; `tune/prepare.sh` is not used for postgres,
+because it reads `public.*` and copies a whole business group):
+1. Checks that the schemas are different, then creates `explainer_<name>` if
+   it is missing.
+2. Runs the guard on `idx_embeddings_hnsw`, then the Go schema stage with the
+   scratch search path, then the guard on the 7 tables.
+3. Reads `id, bg_rmpm_id, title, body, bg_rmpm_name` and the
+   `controversy_embeddings` rows (`controversy_id, bg_rmpm_id, embedding,
+   content_hash, updated_at`) for the 15 ids from the source.
+4. In the scratch schema:
+   - empties `controversies`, `controversy_embeddings`, `controversy_edges`,
+     `controversy_clusters`, `pipeline_runs`, `analyses_controversies` and
+     `tuning_marker`;
+   - writes the rows and the embeddings;
+   - writes `tuning_marker(bg_rmpm_id)`.
+5. Runs the Go embed stage with the scratch search path. It finds every
+   content hash current and calls no API.
+
+**Cleanup:** `DROP SCHEMA explainer_<name> CASCADE`. `PICKING.md` gives the
+command. Nothing runs it automatically.
 - **Stale embeddings.** If production embedded a record with an older input
   version, the embed stage tries the API.
   - When `EMBED_API_BASE_URL` and `EMBED_API_KEY` are set, it re-embeds.
@@ -223,8 +276,9 @@ The shape of the current HLGD set. `check` enforces the hard rules, and
 ## 6. The `check` stage
 
 `explainer/check.py <dataset>`. It reads `selection.json`, plus rows and
-embeddings from the source: `EXPLAINER_SOURCE_URL` for postgres, the HLGD
-tuning database for HLGD. Nothing is written. It runs in seconds.
+embeddings from the source: `EXPLAINER_SOURCE_URL` and
+`EXPLAINER_SOURCE_SCHEMA` for postgres, the HLGD tuning database for HLGD.
+Nothing is written. It runs in seconds.
 
 **Failures** (exit code 1, one line per failure, each with what to change):
 1. `selection.json` does not match the format in §3.
@@ -256,7 +310,7 @@ each record's nearest record in another event.
 
 `sweep.py <dataset>` (with `TUNING_URL` from `build.sh`), source-neutral:
 headline text, outlet and date come from `seed.py`'s pool for HLGD, and from
-the scratch source database for postgres.
+the scratch schema for postgres.
 
 - **Business group:** today `build.sh` exports `BG_RMPM_ID=1`, and `sweep.py`
   has `BG = 1`, which it passes to `make_pipeline` and to `read_edges`. Both
@@ -306,6 +360,8 @@ Written in ASD-STE100, for an LLM that works without help. Contents:
    build the deck and playground.
 2. **Rules:**
    - Connect to `EXPLAINER_SOURCE_URL` only in read-only transactions.
+   - Write only through `build.sh`, which writes only to
+     `explainer_<name>`. Do not run your own SQL that writes.
    - Do not commit or publish `explainer/datasets/<name>/`.
    - Do not edit `demo.json`. If a check fails, change the picks.
    - Do not run `sweep` before the user confirms the grouping.
@@ -313,8 +369,12 @@ Written in ASD-STE100, for an LLM that works without help. Contents:
    - The environment variables. Copy `EMBED_MODEL`, `EMBED_DIMENSIONS` and
      `EMBED_MAX_TOKENS` from the production pipeline's environment (§4).
    - Creating `explainer/datasets/<name>/`.
-   - A local Postgres with pgvector for the scratch databases (`podman compose
-     up -d` or `EXPLAINER_PG`).
+   - `EXPLAINER_SOURCE_URL`, `EXPLAINER_SOURCE_SCHEMA` and
+     `EXPLAINER_SCRATCH_URL` (§4). The user opens the port-forward. No
+     Podman.
+   - A test query that confirms the source is reachable, the copy schema has
+     `controversies` and `controversy_embeddings`, and the user may create a
+     schema in the scratch database.
 4. **Find a business group:** SQL for business groups with their record and
    embedding counts.
 5. **Explore:** read-only SQL for:
@@ -439,6 +499,21 @@ reports" becomes "The event a record belongs to, in the correct answer".
 - `demo_schema.py`: the optional fields, `compare`, `wording`;
 - check 6, on synthetic thresholds.
 
+**Scratch-schema guards** (against the local compose Postgres; skipped when
+it is not reachable). The test sets up a stand-in "copy" schema and an
+`explainer_test` scratch schema in one database, with pgvector in `public`.
+It confirms:
+- `seed_db.py` refuses a scratch schema with the same name as the source
+  schema;
+- the `idx_embeddings_hnsw` guard stops the schema stage when that index
+  exists in another schema on the search path;
+- `tune/tuning_db._check` refuses when any of the 7 tables resolves outside
+  `current_schema()` (one table dropped from the scratch schema);
+- after a full seed, the copy schema's row counts, `cluster_id` values and
+  `analyses_controversies` are unchanged.
+
+`tune/`'s own tests still pass with the new check in `_check`.
+
 **Fixture: a non-HLGD dataset.** `explainer/fixture.py` turns the HLGD
 `demo.json` into a "controversies about Acme" dataset in
 `explainer/.cache/fixture/`:
@@ -482,8 +557,12 @@ check covers them by hovering in the fixture's playground.
 
 - `explainer/README.md`: datasets, the stages with the dataset argument, the
   postgres source, `PICKING.md`, 9 slides.
-- Repo `AGENTS.md`: the `datasets/hlgd/demo.json` path. Real datasets stay
-  out of git.
+- Repo `AGENTS.md`:
+  - the `datasets/hlgd/demo.json` path;
+  - real datasets stay out of git;
+  - the `tuning_marker` caveat now also names `explainer/seed_db.py`, which
+    writes one in a scratch schema;
+  - `tune/tuning_db._check` refuses tables outside `current_schema()`.
 - The base spec: a note at the top that points to this spec for the dataset
   layout, slides 3–6 and the playground.
 
