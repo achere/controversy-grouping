@@ -1,6 +1,6 @@
 import unittest
 
-from strip import clean, content_hash, parse_input_version
+from strip import build_input, clean, content_hash, parse_input_version
 
 
 class CleanTest(unittest.TestCase):
@@ -27,6 +27,24 @@ class CleanTest(unittest.TestCase):
         for name, text, want in self.CASES:
             with self.subTest(name=name, text=text):
                 self.assertEqual(clean(text, name), want)
+
+
+class BuildInputTest(unittest.TestCase):
+    # buildInput in ingest/internal/embed/runner.go: title and body stripped
+    # separately, joined by a blank line, cut to max_tokens * 4 code points.
+    def test_title_and_body_are_stripped_and_joined(self):
+        got = build_input("Tesla recalled 2M cars", "Tesla's Autopilot probe widens", "TESLA INC", 8191)
+        self.assertEqual(got, "recalled 2M cars\n\nAutopilot probe widens")
+
+    def test_empty_body_leaves_the_blank_line(self):
+        self.assertEqual(build_input("Tesla recalled 2M cars", "", "TESLA INC", 8191), "recalled 2M cars\n\n")
+
+    def test_no_group_name_strips_nothing(self):
+        self.assertEqual(build_input("Tesla recalled", "Tesla said", None, 8191), "Tesla recalled\n\nTesla said")
+
+    def test_long_input_is_cut_to_four_code_points_per_token(self):
+        # 2 tokens -> 8 code points; "é" and "ü" count once each, as Go runes do.
+        self.assertEqual(build_input("Café über", "body", "", 2), "Café übe")
 
 
 class ContentHashTest(unittest.TestCase):

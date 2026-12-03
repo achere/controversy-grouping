@@ -2,7 +2,7 @@
 distance, then a deterministic pass that moves overlapping labels apart.
 Positions are in the unit box; the renderers scale them.
 
-    layout.py data/demo.json    # recompute x/y in place (no sweep needed)
+    layout.py datasets/hlgd/demo.json    # recompute x/y in place (no sweep needed)
 """
 import itertools
 import json

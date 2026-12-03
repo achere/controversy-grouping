@@ -4,7 +4,7 @@ tune/prepare.sh then copies into the explainer's tuning database.
 
 Usage:
     seed.py --all        SOURCE_URL   # the 109-headline candidate pool
-    seed.py --selection  SOURCE_URL   # only the headlines in selection.json
+    seed.py --selection  SOURCE_URL   # only the headlines in datasets/hlgd/selection.json
 """
 import argparse
 import json
@@ -15,7 +15,7 @@ import psycopg
 import hlgd
 
 HERE = Path(__file__).resolve().parent
-SELECTION = HERE / "selection.json"
+SELECTION = HERE / "datasets" / "hlgd" / "selection.json"
 POOL = HERE / ".cache" / "pool.json"
 BG_RMPM_ID = 1
 BG_RMPM_NAME = "FACEBOOK INC"
@@ -32,7 +32,7 @@ def main():
     rows = hlgd.facebook_rows(hlgd.load_records())
     POOL.write_text(json.dumps(rows, indent=1))
     if args.selection:
-        wanted = [h["id"] for h in json.loads(SELECTION.read_text())["headlines"]]
+        wanted = [r["id"] for r in json.loads(SELECTION.read_text())["records"]]
         by_id = {r["id"]: r for r in rows}
         missing = [i for i in wanted if i not in by_id]
         if missing:

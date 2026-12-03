@@ -1,0 +1,32 @@
+{
+ "note": "The 15 demo headlines (spec 2026-12-02 §3). Each headline's event is HLGD's panel consensus (global_group); check.py confirms it. Chosen from the pool report on 2026-12-02.",
+ "source": {"kind": "hlgd"},
+ "wording": {"record": "headline", "records": "headlines", "records_described": "public news headlines", "subject": "Facebook", "grouped_by": "a panel of 5 people", "credit": "Source: HLGD, UC Berkeley.", "far_reason": "both name Zuckerberg", "trap_reason": "same hearing"},
+ "events": [
+  {"key": "apology", "color_slot": 1, "name": "Zuckerberg apologises to the EU Parliament (May 2018)"},
+  {"key": "livestream", "color_slot": 2, "name": "The EU hearing will be live-streamed (May 2018)"},
+  {"key": "violated", "color_slot": 3, "name": "UK lawmakers: Facebook broke privacy law (Feb 2019)"},
+  {"key": "gangsters", "color_slot": 4, "name": "UK report calls Facebook 'digital gangsters' (Feb 2019)"},
+  {"key": "regulation", "color_slot": 5, "name": "Zuckerberg calls for internet regulation (Mar 2019)"},
+  {"key": "pay", "color_slot": 6, "name": "Zuckerberg's 2017 pay rises 54% (Apr 2018)"},
+  {"key": "facial", "color_slot": 0, "name": "Facebook asks consent for face recognition (Apr 2018)"}
+ ],
+ "records": [
+  {"id": 1282, "event": "apology", "label": "To apologise to EU lawmakers"},
+  {"id": 1287, "event": "apology", "label": "Apologises for 'harm'"},
+  {"id": 1297, "event": "apology", "label": "'I'm sorry,' he tells EU"},
+  {"id": 1269, "event": "livestream", "label": "Agrees to live-stream hearing"},
+  {"id": 1274, "event": "livestream", "label": "Testimony to be webstreamed"},
+  {"id": 1378, "event": "violated", "label": "Violated privacy laws, say MPs"},
+  {"id": 1386, "event": "violated", "label": "'Knowingly' violated laws"},
+  {"id": 1383, "event": "violated", "label": "UK lawmakers slam Facebook"},
+  {"id": 1380, "event": "gangsters", "label": "Labelled 'digital gangsters'"},
+  {"id": 1396, "event": "regulation", "label": "Calls for internet regulation"},
+  {"id": 1400, "event": "regulation", "label": "Asks governments to help"},
+  {"id": 1230, "event": "pay", "label": "2017 pay rose 54%"},
+  {"id": 1231, "event": "pay", "label": "Pay jumps to $8.7M"},
+  {"id": 1232, "event": "pay", "label": "CEO pay jumps to $8.9M"},
+  {"id": 1238, "event": "facial", "label": "Seeks face-recognition consent"}
+ ],
+ "roles": {"problem": "apology", "trap": "livestream", "under_merge": "pay", "compare": {"anchor": 1287, "close": 1297, "far": 1230}, "discussion": [1378, 1383]}
+}

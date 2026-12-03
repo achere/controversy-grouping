@@ -272,6 +272,8 @@ The shape of the current HLGD set. `check` enforces the hard rules, and
   "UK lawmakers slam Facebook" does.)
 - **Compare titles:** the `model_title` of the anchor, close and far records
   is at most 65 characters, so it fits one line on slides 3 and 4.
+- **Problem titles:** the three full titles are at most 90 characters, so
+  slide 2 fits all three (3 lines each).
 
 ## 6. The `check` stage
 
@@ -290,7 +292,7 @@ Nothing is written. It runs in seconds.
 5. Compare: the anchor or close record is not in the problem event, or the
    far record is in it.
 6. Compare: sim(anchor, close) ≤ sim(anchor, far).
-7. A label or compare title is longer than §5 allows.
+7. A label, a compare title or a problem title is longer than §5 allows.
 8. A title that a slide quotes (the problem event's three, the compare
    records) has a number like `0.5`. `deck.test.js` fails any such number as
    a knob value, so the pick must avoid it. This check uses the same pattern.
@@ -324,15 +326,17 @@ the scratch schema for postgres.
 - **4:** the trap pair comes from `roles` (`problem`, `trap`), not from
   hard-coded names.
 - **6 (new), the threshold slide:** sim(anchor, close) > the Balanced
-  threshold, and sim(anchor, far) < the lowest threshold of the three presets.
+  threshold, the anchor–close pair is an edge at Balanced (`KNN_K` could drop
+  it), and sim(anchor, far) < the lowest threshold of the three presets.
 - **Warnings, not failures:**
   - The over-merge shown at Loose is not the trap pair. `trap_reason` is then
     left out.
   - The under-merge shown at Strict is not `roles.under_merge`.
 
 **`demo.json` changes** (`demo_schema.py` follows):
-- `meta`: adds `source` (kind, and `bg_rmpm_id` for postgres). `company` is
-  the business group's name.
+- `meta`: adds `source` (kind, and `bg_rmpm_id` for postgres) and
+  `embed_dimensions`, which slide 3 states ("1,536 numbers"). `company` is the
+  business group's name.
 - `wording`: copied from `selection.json`.
 - `headlines[]`: adds `model_title` (the stripped title). `model_text` is
   `build_input(...)`. `outlet` and `date` are optional.
@@ -476,7 +480,9 @@ reports" becomes "The event a record belongs to, in the correct answer".
   - the "Every setting we tried" figure, its note, the trade-off code and
     `#trade` CSS;
   - the event list under the map (`#legend`, its code and CSS);
-  - the "Show as table" button, the table view, their code and CSS.
+  - the "Show as table" button, the table view, their code and CSS;
+  - the "groups found (correct: N)" score tile. The scoreboard keeps the two
+    mistake counts.
 - **Solid amber marks:** the map's split arcs and the score tile's icon lose
   `stroke-dasharray`. They keep the dark edge under the amber.
 - **Header, footer and map description** are built from `words.js` and
@@ -526,7 +532,7 @@ It confirms:
   asserts that label.
 
 `build.sh render` builds the fixture's deck and playground (no PDF) and runs
-the Node checks on it too, with `EXPLAINER_OUT` set to the fixture's `out/`
+the Node checks on it too, with `EXPLAINER_DATASET_DIR` set to the fixture's folder
 and `EXPLAINER_FIXTURE=1`. That flag turns on one more test: "HLGD", "panel",
 "Facebook", "Zuckerberg", "headline" and "outlet" must appear nowhere in:
 - the slide text and the notes;
@@ -539,8 +545,8 @@ wording, so the test does not scan the script. The few phrases the script
 writes itself (the hover panel) take their noun from `words.js`. The visual
 check covers them by hovering in the fixture's playground.
 
-**Node** (`node --test`, reads `EXPLAINER_OUT`, which defaults to
-`datasets/hlgd/out`):
+**Node** (`node --test`, reads `EXPLAINER_DATASET_DIR`, which defaults to
+`datasets/hlgd`):
 - `deck.test.js`:
   - 9 slides and 9 notes;
   - slide 4's `graph:threshold` line lies between the right ends of its two

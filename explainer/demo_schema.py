@@ -1,9 +1,11 @@
 """Validation of demo.json, the one contract between the sweep and the
-renderers (spec §6). The renderers call validate() before they draw."""
+renderers (spec §6, changed by spec 2026-12-03 §7). The renderers call
+validate() before they draw."""
 
-TOP = ("meta", "events", "headlines", "similarity", "grid", "runs", "presets",
-       "slide_pairs", "examples", "discussion")
-HEADLINE = ("id", "event", "label", "headline", "model_text", "outlet", "date", "x", "y")
+TOP = ("meta", "wording", "events", "headlines", "similarity", "grid", "runs", "presets",
+       "compare", "examples")
+HEADLINE = ("id", "event", "label", "headline", "model_text", "model_title", "x", "y")
+WORDING = ("record", "records", "subject", "grouped_by")
 SCORE = ("over_merged_pairs", "missed_pairs", "predicted_clusters", "curated_groups",
          "curated_pairs", "precision", "recall")
 
@@ -20,6 +22,9 @@ def _need(cond, msg):
 def validate(doc):
     for k in TOP:
         _need(k in doc, f"missing top-level key {k!r}")
+    _need(isinstance(doc["meta"].get("embed_dimensions"), int), "meta lacks 'embed_dimensions' (slide 3 states it)")
+    for k in WORDING:
+        _need(k in doc["wording"], f"wording lacks {k!r}")
     events = {e["key"] for e in doc["events"]}
     hs = doc["headlines"]
     n = len(hs)
@@ -46,9 +51,10 @@ def validate(doc):
     for name in ("strict", "balanced", "loose"):
         p = doc["presets"].get(name)
         _need(p is not None and (p["t"], p["r"]) in want, f"preset {name!r} names no grid point")
-    for name in ("close", "far"):
-        pair = doc["slide_pairs"][name]
-        _need(len(pair) == 2 and all(0 <= i < n for i in pair), f"slide pair {name!r} out of range")
-    disc = doc["discussion"]
-    _need(len(disc["pair"]) == 2 and all(0 <= i < n for i in disc["pair"]), "discussion pair out of range")
-    _need(0 <= disc["together"] <= disc["panel"], "discussion: together must be between 0 and the panel size")
+    for name in ("anchor", "close", "far"):
+        i = doc["compare"].get(name)
+        _need(isinstance(i, int) and 0 <= i < n, f"compare.{name} must be a headline index")
+    if "discussion" in doc:
+        disc = doc["discussion"]
+        _need(len(disc["pair"]) == 2 and all(0 <= i < n for i in disc["pair"]), "discussion pair out of range")
+        _need(0 <= disc["together"] <= disc["panel"], "discussion: together must be between 0 and the panel size")

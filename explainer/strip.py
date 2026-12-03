@@ -51,6 +51,13 @@ def clean(text, name):
     return _WS_RUN.sub(" ", text).strip()
 
 
+def build_input(title, body, name, max_tokens):
+    """buildInput in ingest/internal/embed/runner.go: the text the model reads.
+    Python slices code points, as Go's []rune does."""
+    s = clean(title, name or "") + "\n\n" + clean(body, name or "")
+    return s[:max_tokens * 4]
+
+
 def content_hash(input_version, model, dims, embed_input):
     """contentHash in ingest/internal/embed/runner.go."""
     raw = "\x00".join([input_version, model, str(dims), embed_input])

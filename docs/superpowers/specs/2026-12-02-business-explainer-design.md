@@ -3,6 +3,13 @@
 **Date:** 2026-12-02
 **Status:** Draft, awaiting review
 
+> **Changed by
+> [`2026-12-03-explainer-real-data-design.md`](2026-12-03-explainer-real-data-design.md):**
+> the dataset layout (`explainer/datasets/<name>/`), `selection.json` and the
+> real-data source, the build checks, the deck (9 slides: a new threshold
+> slide 4, and slides 3–6 changed) and the playground (no trade-off chart,
+> event list or table view). Where the two specs differ, the newer one wins.
+
 ## 1. Purpose
 
 Leadership will decide whether to roll out controversy grouping. They want

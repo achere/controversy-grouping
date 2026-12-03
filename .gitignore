@@ -10,5 +10,7 @@ graph_cluster_*.html
 .venv/
 /tuning/
 /explainer/.cache/
-/explainer/out/
+/explainer/datasets/*
+!/explainer/datasets/hlgd/
+/explainer/datasets/hlgd/out/
 /explainer/node_modules/

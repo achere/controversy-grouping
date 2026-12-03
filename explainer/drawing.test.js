@@ -1,7 +1,10 @@
-// Checks the built data/demo.json the way the playground and the deck draw it.
+// Checks the dataset's demo.json the way the playground and the deck draw it.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const demo = require("./data/demo.json");
+const fs = require("fs");
+const path = require("path");
+const DIR = path.resolve(process.env.EXPLAINER_DATASET_DIR || path.join(__dirname, "datasets", "hlgd"));
+const demo = JSON.parse(fs.readFileSync(path.join(DIR, "demo.json"), "utf8"));
 const { MAP, mapPoint, paddedHull, inside } = require("./geometry.js");
 
 const P = demo.headlines.map(mapPoint);

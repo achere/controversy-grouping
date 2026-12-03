@@ -8,9 +8,11 @@ const path = require("path");
 const pptxgen = require("pptxgenjs");
 const JSZip = require(require.resolve("jszip", { paths: [require.resolve("pptxgenjs")] }));
 const G = require("./geometry.js");
-const demo = require("./data/demo.json");
+const Words = require("./words.js");
+const DIR = path.resolve(process.env.EXPLAINER_DATASET_DIR || path.join(__dirname, "datasets", "hlgd"));
+const demo = JSON.parse(fs.readFileSync(path.join(DIR, "demo.json"), "utf8"));
 
-const OUT = path.join(__dirname, "out", "deck.pptx");
+const OUT = path.join(DIR, "out", "deck.pptx");
 const { MAP } = G;
 const H = demo.headlines;
 const EV = Object.fromEntries(demo.events.map((e) => [e.key, e]));
@@ -41,10 +43,9 @@ const C = pres.SchemeColor;
 const eventColour = (key) => (EV[key].color_slot ? C["accent" + EV[key].color_slot] : C.background2);
 
 // ---------- Words and numbers from the data ----------
-const years = [...new Set(H.map((h) => h.date.slice(0, 4)))].sort();
-const panel = demo.discussion.panel;
-const SOURCE = `${H.length} public news headlines about Facebook (${years[0]}–${years[years.length - 1]}), ` +
-  `grouped by a panel of ${panel} people. Source: HLGD, UC Berkeley. Chosen to show the behaviour, not to measure error rates.`;
+// Dataset wording (source line, nouns, optional dates and outlets) comes from words.js.
+const lang = Words(demo);
+const SOURCE = lang.sourceLine();
 const score = (p) => RUN[p].score;
 const total = score("strict").curated_pairs;
 const nEvents = demo.events.length;
@@ -54,7 +55,8 @@ const words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
 const say = (n) => words[n] || String(n);
 const Say = (n) => say(n)[0].toUpperCase() + say(n).slice(1);
 // An event's name for running text: quoted, without the "(May 2018)" tail.
-const evName = (k) => quote(EV[k].name.replace(/ \(.*\)$/, ""));
+const evName = (k) => quote(lang.eventName(k));
+const recs = (n) => lang.noun(n);
 
 // ---------- Layouts ----------
 const W = 13.333, M = 0.6;
@@ -227,84 +229,131 @@ s.addNotes([
 
 // 2. The problem
 const prob = H.filter((h) => h.event === demo.problem_event);
-const outlets = new Set(prob.map((h) => h.outlet)).size;
+const outlets = lang.hasOutlets() ? new Set(prob.map((h) => h.outlet)).size : null;
+const probDate = lang.eventDate(demo.problem_event);
 s = add("Content with Picture", "Opening");
 s.addText(`The problem: one event, recorded ${say(prob.length)} times`, { placeholder: "title" });
 s.addText(paras([
   ...prob.map((h) => [h.headline, { bullet: true, paraSpaceAfter: 2 }]),
-  [`${Say(outlets)} outlet${outlets === 1 ? "" : "s"}, different words, one event. We want one group per event.`, { paraSpaceBefore: 10 }],
-  [`Picture: our demo set, ${H.length} headlines. Each colour is one of the ${nEvents} events a panel of ${panel} people found.`, { paraSpaceBefore: 6 }],
+  [`${outlets ? `${Say(outlets)} outlet${outlets === 1 ? "" : "s"}, different` : "Different"} words, one event. We want one group per event.`,
+    { paraSpaceBefore: 10 }],
+  [`Picture: our demo set, ${H.length} ${recs(H.length)}. Each colour is one of the ${nEvents} events, as grouped by ${lang.groupedBy()}.`,
+    { paraSpaceBefore: 6 }],
 ]), { placeholder: "body" });
 s.addText(SOURCE, { placeholder: "source" });
 drawMap(s, PIC, RUN.balanced, { maxFont: 13 });
 s.addNotes([
-  `Here is one event: ${evName(demo.problem_event)}, ${EV[demo.problem_event].name.match(/\((.*)\)$/)[1]}.`,
-  `${Say(outlets)} outlet${outlets === 1 ? "" : "s"} reported it in ${say(prob.length)} different ways.`,
-  "A person sees at once that it is one event. Comparing words would not: the headlines share few of them.",
+  `Here is one event: ${evName(demo.problem_event)}${probDate ? `, ${probDate}` : ""}.`,
+  outlets
+    ? `${Say(outlets)} outlet${outlets === 1 ? "" : "s"} reported it in ${say(prob.length)} different ways.`
+    : `It was recorded ${say(prob.length)} times, in different words.`,
+  `A person sees at once that it is one event. Comparing words would not: the ${recs(2)} share few of them.`,
   `We want the system to put these ${say(prob.length)} in one group.`,
-  `On the right is the demo set for today: ${H.length} real, public headlines about Facebook. A panel of ${panel} people`,
-  `grouped them into ${nEvents} events; that is our correct answer, and each colour is one event.`,
+  `On the right is the demo set for today: ${H.length} ${demo.wording.records_described || recs(2)} about ${lang.subject()}.`,
+  `${lang.GroupedBy()} grouped them into ${nEvents} events; that is our correct answer, and each colour is one event.`,
   "The set is small and chosen to show the behaviour. It does not measure how often the system is wrong in production.",
 ].join(" "));
 
+// Slides 3 and 4 draw the same two pairs: the anchor with its close partner on
+// top, the anchor with its far partner below. With `threshold`, slide 4 adds
+// the red line at that similarity across both bars.
+const cmp = demo.compare;
+const simClose = demo.similarity[cmp.anchor][cmp.close], simFar = demo.similarity[cmp.anchor][cmp.far];
+function comparePicture(slide, threshold) {
+  const x0 = PIC.x + 0.1, wBar = PIC.w - 0.6, wordW = 0.95;
+  const lineX = threshold == null ? null : x0 + wBar * threshold;
+  const barGap = threshold == null ? 0.98 : 1.25; // room for the line's label above the top bar
+  label(slide, lang.compareLabel(), x0, PIC.y, wBar, 0.4, { fontSize: 14, color: C.text2 });
+  const pair = (y, a, b, sim, caption, word) => {
+    for (const [k, i] of [[0, a], [1, b]]) {
+      dot(slide, [x0 + 0.12, y + 0.22 + k * 0.42], 0.09, eventColour(H[i].event));
+      label(slide, quote(H[i].model_title), x0 + 0.32, y + k * 0.42, wBar - 0.3, 0.44, { fontSize: 15 });
+    }
+    const by = y + barGap, end = x0 + wBar * sim;
+    slide.addShape(pres.shapes.RECTANGLE, { x: x0, y: by, w: wBar, h: 0.3, fill: { color: C.text1, transparency: 92 }, line: { type: "none" }, objectName: gname("bar-track") });
+    slide.addShape(pres.shapes.RECTANGLE, { x: x0, y: by, w: wBar * sim, h: 0.3, fill: { color: C.text2 }, line: { type: "none" }, objectName: gname("bar") });
+    // The word goes after the bar's end, unless it would touch the line: then inside the bar's end.
+    const inside = lineX != null && end + 0.1 < lineX + 0.05 && end + 0.1 + wordW > lineX - 0.05;
+    label(slide, word, inside ? end - 0.1 - wordW : end + 0.1, by - 0.02, wordW, 0.34,
+      { fontSize: 14, bold: true, align: inside ? "right" : "left", color: inside ? C.background1 : C.text1 });
+    label(slide, caption, x0, by + 0.36, wBar, 0.36, { fontSize: 14, color: C.text2 });
+    return by;
+  };
+  const [topY, bottomY] = threshold == null ? [PIC.y + 0.6, PIC.y + 3.0] : [PIC.y + 0.5, PIC.y + 2.75];
+  const top = pair(topY, cmp.anchor, cmp.close, simClose,
+    threshold == null ? "Same event, different words: close fingerprints" : "Passes the threshold: linked", "closer");
+  const bottom = pair(bottomY, cmp.anchor, cmp.far, simFar,
+    threshold == null ? lang.farCaption() : "Stays below the threshold: not linked", "farther");
+  if (lineX != null) {
+    for (const by of [top, bottom]) line(slide, [lineX, by - 0.12], [lineX, by + 0.42], { color: RED, width: 3 }, "threshold");
+    label(slide, "Similarity threshold", lineX - 1.0, top - 0.4, 2.0, 0.28, { fontSize: 14, bold: true, color: RED, align: "center" });
+  }
+  label(slide, "Bar length: how similar the two fingerprints are", x0, PIC.y + 4.85, wBar, 0.35, { fontSize: 12, color: C.text2, italic: true });
+}
+
 // 3. Step 1: meaning
-const [ca, cb] = demo.slide_pairs.close, [fa, fb] = demo.slide_pairs.far;
-const simClose = demo.similarity[ca][cb], simFar = demo.similarity[fa][fb];
+const dims = demo.meta.embed_dimensions.toLocaleString("en-US");
 sec("How it works");
 s = add("Content with Picture", "How it works");
 s.addText("Step 1: the model reads meaning", { placeholder: "title" });
 s.addText(paras([
-  ["A language model turns each record into 1,536 numbers: a fingerprint of its meaning.", { bullet: true }],
+  [`A language model turns each record into ${dims} numbers: a fingerprint of its meaning.`, { bullet: true }],
   ["Same meaning gives close fingerprints, even in different words.", { bullet: true }],
   ["We remove the company’s own name first, so two stories don’t look alike just because both name the company.", { bullet: true }],
   small("Technical name: text-embedding-3-large"),
 ]), { placeholder: "body" });
 s.addText(SOURCE, { placeholder: "source" });
-{
-  const x0 = PIC.x + 0.1, wBar = PIC.w - 0.6;
-  label(s, "What the model reads (company name removed)", x0, PIC.y, wBar, 0.4, { fontSize: 14, color: C.text2 });
-  const pair = (y, a, b, sim, caption, word) => {
-    for (const [k, i] of [[0, a], [1, b]]) {
-      dot(s, [x0 + 0.12, y + 0.22 + k * 0.42], 0.09, eventColour(H[i].event));
-      label(s, quote(H[i].model_text), x0 + 0.32, y + k * 0.42, wBar - 0.3, 0.44, { fontSize: 15 });
-    }
-    const by = y + 0.98;
-    s.addShape(pres.shapes.RECTANGLE, { x: x0, y: by, w: wBar, h: 0.3, fill: { color: C.text1, transparency: 92 }, line: { type: "none" }, objectName: gname("bar-track") });
-    s.addShape(pres.shapes.RECTANGLE, { x: x0, y: by, w: wBar * sim, h: 0.3, fill: { color: C.text2 }, line: { type: "none" }, objectName: gname("bar") });
-    label(s, word, x0 + wBar * sim + 0.1, by - 0.02, 1.2, 0.34, { fontSize: 14, bold: true });
-    label(s, caption, x0, by + 0.36, wBar, 0.36, { fontSize: 14, color: C.text2 });
-  };
-  pair(PIC.y + 0.6, ca, cb, simClose, "Same event, different words: close fingerprints", "closer");
-  pair(PIC.y + 3.0, fa, fb, simFar, "Different events, both name Zuckerberg: farther apart", "farther");
-  label(s, "Bar length: how similar the two fingerprints are", x0, PIC.y + 4.85, wBar, 0.35, { fontSize: 12, color: C.text2, italic: true });
-}
+comparePicture(s, null);
 s.addNotes([
-  "Step 1. A language model reads each record and turns it into a list of 1,536 numbers. Think of it as a fingerprint of the meaning.",
+  `Step 1. A language model reads each record and turns it into a list of ${dims} numbers. Think of it as a fingerprint of the meaning.`,
   "Records that mean the same thing get similar fingerprints, even when the words differ.",
   "Top pair: the same event in different words, so the fingerprints are close.",
-  "Bottom pair: both mention Zuckerberg, but one is about his pay and the other about internet regulation. Their fingerprints are farther apart.",
-  "Before the model reads a record, we remove the company's own name. Otherwise every Facebook story would look alike just because it says Facebook.",
-  "The quotes on the right are exactly what the model reads.",
+  `Bottom pair: the same first ${recs(1)}, against one from a different event${demo.wording.far_reason ? `; ${demo.wording.far_reason}` : ""}. Their fingerprints are farther apart.`,
+  `Before the model reads a record, we remove the company's own name. Otherwise every ${lang.subject()} story would look alike just because it says ${lang.subject()}.`,
+  lang.compareNote(),
   "The model we use in production is text-embedding-3-large.",
 ].join(" "));
 
-// 4. Step 2: links
+// 4. Knob 1: the similarity threshold, on slide 3's pairs
 const bal = RUN.balanced;
+const balThreshold = demo.grid.sim_threshold[demo.presets.balanced.t];
+s = add("Content with Picture", "How it works");
+s.addText("Knob 1: the similarity threshold", { placeholder: "title" });
+s.addText(paras([
+  [`Two ${recs(2)} are linked only when their similarity passes the threshold.`, { bullet: true }],
+  [`Stricter: the line moves right, so fewer ${recs(2)} link.`, { bullet: true }],
+  [`Looser: the line moves left, so more ${recs(2)} link.`, { bullet: true }],
+  ["Picture: the line at the balanced setting.", { paraSpaceBefore: 6 }],
+  small("Technical name: SIM_THRESHOLD"),
+]), { placeholder: "body" });
+s.addText(SOURCE, { placeholder: "source" });
+comparePicture(s, balThreshold);
+s.addNotes([
+  "The first knob is the similarity threshold: the red line.",
+  "Two records are linked only when the bar of their similarity passes the line.",
+  "These are the same two pairs as on the previous slide.",
+  "The top pair, the same event in different words, passes the line at the balanced setting, so the two are linked.",
+  "The bottom pair, two different events, stays below the line at every preset setting, so it is never linked.",
+  "Turning the knob moves the line. Stricter moves it right: fewer links, and some duplicates stay apart.",
+  "Looser moves it left: more links, and some records that are only alike get linked too.",
+].join(" "));
+
+// 5. Step 2: links
 const crossLinks = bal.edges.filter(([a, b]) => H[a].event !== H[b].event).length;
 s = add("Content with Picture", "How it works");
 s.addText("Step 2: link close matches", { placeholder: "title" });
 s.addText(paras([
   ["Compare fingerprints only within the same business group.", { bullet: true }],
-  ["Keep a link only when two records clear the similarity bar. This is knob 1.", { bullet: true }],
+  ["Keep a link only when two records pass the similarity threshold. This is knob 1.", { bullet: true }],
   ["Compare each record only with its closest matches. This keeps the job fast across 200,000 records.", { bullet: true }],
   ["Picture: the links kept at the balanced setting. A thicker line means more similar.", { paraSpaceBefore: 6 }],
-  small("Technical names: similarity bar = SIM_THRESHOLD; closest matches = KNN_K"),
+  small("Technical names: similarity threshold = SIM_THRESHOLD; closest matches = KNN_K"),
 ]), { placeholder: "body" });
 s.addText(SOURCE, { placeholder: "source" });
 drawMap(s, PIC, bal, { links: true, maxFont: 13 });
 s.addNotes([
   "Step 2. We compare the fingerprints and keep a link between two records only when they are close enough.",
-  "That bar is the first knob: how similar two records must be to link.",
+  "That threshold is the first knob: how similar two records must be to link.",
   "Records are compared only within their own business group, so two companies' controversies never meet.",
   "And each record is compared only with its closest matches, not with every other record. That keeps the job fast across 200,000 records.",
   "The picture shows the links kept at the balanced setting. Thicker lines mean more similar.",
@@ -313,7 +362,7 @@ s.addNotes([
     : "At this setting every link stays inside an event. Looser settings add links between events, which step 3 has to handle.",
 ].join(" "));
 
-// 5. Step 3: groups
+// 6. Step 3: groups
 const balMistakes = G.mistakes(bal.groups, H.map((h) => h.event));
 s = add("Content with Picture", "How it works");
 s.addText("Step 3: cut the links into tight groups", { placeholder: "title" });
@@ -321,35 +370,23 @@ s.addText(paras([
   ["Links can chain: A is like B, B is like C, yet A and C are different events.", { bullet: true }],
   ["So we look for tight groups, where members link to each other, not only through a chain.", { bullet: true }],
   ["How tight a group must be is knob 2.", { bullet: true }],
-  [`Picture: the ${bal.score.predicted_clusters} groups found at the balanced setting. The panel found ${bal.score.curated_groups}.`, { paraSpaceBefore: 6 }],
+  [`Picture: ${bal.score.predicted_clusters} groups at the balanced setting. The correct answer has ${bal.score.curated_groups}.`, { paraSpaceBefore: 6 }],
   small("Technical names: Leiden clustering; tightness = LEIDEN_RESOLUTION"),
 ]), { placeholder: "body" });
 s.addText(SOURCE, { placeholder: "source" });
-{
-  // The chain: A - B - C linked, A and C not alike.
-  const y = 5.95, xs = [M + 0.5, M + 2.05, M + 3.6], r = 0.16;
-  for (const k of [0, 1]) line(s, [xs[k] + r, y], [xs[k + 1] - r, y], { color: C.text1, width: 2.5, transparency: 30 });
-  curve(s, [[xs[0], y - r - 0.05], { q: [(xs[0] + xs[2]) / 2, y - 1.0], to: [xs[2], y - r - 0.05] }],
-    { kind: "chain-gap", line: { color: C.text2, width: 1.5, dashType: "dash" } });
-  label(s, "not alike", (xs[0] + xs[2]) / 2 - 0.6, y - 0.82, 1.2, 0.3, { fontSize: 12, color: C.text2, align: "center", fill: { color: C.background1 } });
-  ["A", "B", "C"].forEach((t, k) => {
-    dot(s, [xs[k], y], r, C.text2);
-    label(s, t, xs[k] - 0.25, y + r + 0.02, 0.5, 0.3, { fontSize: 14, bold: true, align: "center" });
-  });
-}
 drawMap(s, PIC, bal, { links: true, outlines: true, maxFont: 13 });
 s.addNotes([
   "Step 3. Links alone are not enough, because they chain: A is like B, B is like C, but A and C can be different events.",
   "If we simply followed links, one long chain could pull several events into one group.",
   "So a grouping method, called Leiden, looks for tight groups, where members link to each other and not only through a chain.",
   "The second knob sets how tight a group must be.",
-  `The outlines show the groups found at the balanced setting: ${bal.score.predicted_clusters} groups, against the panel's ${bal.score.curated_groups}.`,
+  `The outlines show the groups found at the balanced setting: ${bal.score.predicted_clusters} groups, against the ${bal.score.curated_groups} in the correct answer.`,
   balMistakes.splitEvents.length
     ? `No group mixes two events here, but ${say(balMistakes.splitEvents.length)} event${balMistakes.splitEvents.length === 1 ? " is" : "s are"} split. That is the trade-off we look at next.`
     : "Here every group matches an event.",
 ].join(" "));
 
-// 6. Live
+// 7. Live
 sec("What the knobs do");
 s = add("Section Header", "What the knobs do");
 s.addText("Live: what the knobs do", { placeholder: "title" });
@@ -359,7 +396,7 @@ s.addText(SOURCE, { placeholder: "source" });
   // How to read the playground.
   const y = 5.2, x0 = M + 0.1, step = 3.05, r = 0.13;
   const key = (k, draw, text) => { draw(x0 + k * step, y); label(s, text, x0 + k * step + 0.55, y - 0.3, step - 0.6, 0.6, { fontSize: 15, wrap: true }); };
-  key(0, (x, yy) => dot(s, [x + 0.2, yy], r, C.accent1), "Colour: the event the panel says a headline reports");
+  key(0, (x, yy) => dot(s, [x + 0.2, yy], r, C.accent1), `Colour: a ${recs(1)}'s correct event`);
   key(1, (x, yy) => curve(s, G.paddedHull([[x + 0.12, yy], [x + 0.3, yy]], 0.2, 16), { close: true, kind: "group", fill: { color: C.text1, transparency: 96 }, line: { color: C.text1, width: 1, transparency: 45 } }), "Outline: a group the system found");
   key(2, (x, yy) => curve(s, G.paddedHull([[x + 0.12, yy], [x + 0.3, yy]], 0.2, 16), { close: true, kind: "mixed-group", fill: { color: RED, transparency: 90 }, line: { color: RED, width: 2.5 } }), "Red outline: a group that mixes events");
   key(3, (x, yy) => {
@@ -380,20 +417,28 @@ s.addNotes([
   `Press 1 for Strict: groups fall apart, ${score("strict").missed_pairs} of ${total} pairs kept apart. The amber arcs show events the system split.`,
   `Press 3 for Loose: ${listJoin(demo.examples.over_merge.events.map(evName))} end up in one group, the red outline: ${score("loose").over_merged_pairs} wrong pairs.`,
   "Then drag the two knobs: the result moves in steps, and the counts change with it.",
-  "Hover a headline to show what the model reads and which group it landed in.",
-  `Finish on the chart, bottom right: every setting we tried is one dot. ${perfect ? "One setting gets both counts to zero on this small set." : "No setting reaches the bottom-left corner, where both counts are zero."}`,
+  `Hover a ${recs(1)} to show what the model reads and which group it landed in.`,
+  "Finish on the scoreboard: as the settings loosen, fewer duplicate pairs stay apart, but more pairs are wrongly put together.",
+  perfect ? "One setting gets both counts to zero on this small set." : "No setting gets both counts to zero.",
 ].join(" "));
 
-// 7. Two kinds of mistakes
+// 8. Two kinds of mistakes
 const ov = demo.examples.over_merge, un = demo.examples.under_merge;
 const ovIdx = H.map((h, i) => (ov.events.includes(h.event) ? i : -1)).filter((i) => i >= 0);
 const unIdx = H.map((h, i) => (h.event === un.event ? i : -1)).filter((i) => i >= 0);
 const name = (k) => k[0].toUpperCase() + k.slice(1);
-// "One day apart": the closest dates of two events' headlines.
+// "One day apart": the closest dates of two events' records, when there are dates.
 function daysApart([a, b]) {
+  if (!lang.hasDates()) return null;
   const ds = (k) => H.filter((h) => h.event === k).map((h) => Date.parse(h.date));
   const d = Math.min(...ds(a).flatMap((x) => ds(b).map((y) => Math.abs(x - y)))) / 864e5;
   return d === 0 ? "Same day" : `${Say(d)} day${d === 1 ? "" : "s"} apart`;
+}
+// "One day apart, same hearing, different events." with whichever parts the data supports.
+function overMergeSentence() {
+  const parts = [ov.events.length === 2 ? daysApart(ov.events) : null, lang.trapReason(), "different events"].filter(Boolean);
+  const text = parts.join(", ");
+  return text[0].toUpperCase() + text.slice(1) + ".";
 }
 s = add("Two Mistakes", "What the knobs do");
 s.addText("Two kinds of mistakes", { placeholder: "title" });
@@ -406,7 +451,7 @@ s.addText(paras([
 s.addText(paras([
   bold("Kept apart", { fontSize: 18, paraSpaceAfter: 2 }),
   small("under-merge"),
-  `${name(un.preset)} setting: the ${say(unIdx.length)} headlines of ${evName(un.event)} land in ${say(new Set(unIdx.map((i) => RUN[un.preset].groups[i])).size)} groups.`,
+  `${name(un.preset)} setting: the ${say(unIdx.length)} ${recs(unIdx.length)} of ${evName(un.event)} land in ${say(new Set(unIdx.map((i) => RUN[un.preset].groups[i])).size)} groups.`,
   `Across the set: ${RUN[un.preset].score.missed_pairs} of ${total} duplicate pairs kept apart.`,
 ]), { placeholder: "under" });
 drawMap(s, { x: 4.55, y: 1.5, w: 3.8, h: 2.5 }, RUN[ov.preset], { only: ovIdx, links: true, outlines: true, mistakes: true, maxFont: 12 });
@@ -437,22 +482,24 @@ drawMap(s, { x: 4.55, y: 4.25, w: 3.8, h: 2.5 }, RUN[un.preset], { only: unIdx, 
     valAxisLineShow: false, catAxisLineColor: hexOf("lt2"),
     valGridLine: { color: hexOf("lt2"), size: 0.5 }, catGridLine: { style: "none" },
   });
-  s.addText(paras([`Each dot is one setting. Not shown: looser settings with ${Math.min(...off)} to ${Math.max(...off)} pairs wrongly put together.`]), { placeholder: "note" });
+  s.addText(paras([off.length
+    ? `Each dot is one setting. Not shown: looser settings with ${Math.min(...off)} to ${Math.max(...off)} pairs wrongly put together.`
+    : "Each dot is one setting."]), { placeholder: "note" });
 }
 s.addText(SOURCE, { placeholder: "source" });
 s.addNotes([
-  "There are two kinds of mistakes, and we count both in pairs of headlines.",
-  `Any two headlines of the same event are a duplicate pair; this set has ${total}. Any two headlines of different events in one group are a wrong pair.`,
+  `There are two kinds of mistakes, and we count both in pairs of ${recs(2)}.`,
+  `Any two ${recs(2)} of the same event are a duplicate pair; this set has ${total}. Any two ${recs(2)} of different events in one group are a wrong pair.`,
   `Wrongly put together, or over-merge: two different controversies end up in one group. At the ${ov.preset} setting, ${listJoin(ov.events.map(evName))} land in one group.`,
-  `${daysApart(ov.events)}, same hearing, different events. Across the set that is ${RUN[ov.preset].score.over_merged_pairs} wrong pairs.`,
-  `Kept apart, or under-merge: one controversy stays split over several groups. At the ${un.preset} setting, the ${say(unIdx.length)} headlines of ${evName(un.event)} stay apart.`,
+  `${overMergeSentence()} Across the set that is ${RUN[ov.preset].score.over_merged_pairs} wrong pairs.`,
+  `Kept apart, or under-merge: one controversy stays split over several groups. At the ${un.preset} setting, the ${say(unIdx.length)} ${recs(unIdx.length)} of ${evName(un.event)} stay apart.`,
   `Across the set, ${RUN[un.preset].score.missed_pairs} of the ${total} duplicate pairs are missed.`,
   "The chart shows every setting we tried. Moving left, fewer duplicates are missed, but more pairs are wrongly put together.",
   perfect ? "" : "No setting gets both counts to zero.",
 ].filter(Boolean).join(" "));
 
-// 8. The decision
-const [da, db] = demo.discussion.pair;
+// 9. The decision
+const disc = demo.discussion;
 sec("Decision");
 s = add("Comparison", "Decision");
 s.addText("The decision: which mistake is less bad for us?", { placeholder: "title" });
@@ -467,10 +514,13 @@ s.addText(paras(["Looser setting. More duplicates are grouped.", "Some groups mi
   curve(s, pts, { kind: "split", line: { color: C.text1, width: 4.5 } });
   curve(s, pts, { kind: "split", line: { color: AMBER, width: 3 } });
 }
+// "People disagree at the edges" needs per-person groupings: only with a discussion pair.
 s.addText(paras([
-  bold("People disagree at the edges too", { paraSpaceAfter: 4 }),
-  `Only ${demo.discussion.together} of the ${panel} panel members put ${quote(H[da].headline)} and ${quote(H[db].headline)} in one group.`,
-  ["Your answer sets the limit on wrong merges when we tune the settings.", { paraSpaceBefore: 8 }],
+  ...(disc ? [
+    bold("People disagree at the edges too", { paraSpaceAfter: 4 }),
+    `Only ${disc.together} of the ${disc.panel} panel members put ${quote(H[disc.pair[0]].headline)} and ${quote(H[disc.pair[1]].headline)} in one group.`,
+  ] : []),
+  [`Your answer sets the limit on wrong merges when we tune the settings.`, { paraSpaceBefore: disc ? 8 : 0 }],
   small("Technical name: max_over_merged_pairs"),
   bold("Next: tune on one of our own curated business groups.", { paraSpaceBefore: 8 }),
 ]), { placeholder: "discussion" });
@@ -479,10 +529,12 @@ s.addNotes([
   "So, the decision.",
   "If wrong merges are worse for us, for example because a mixed group could mislead an analysis, we choose a stricter setting and accept that analysts merge some duplicates by hand.",
   "If missed duplicates are worse, for example because duplicates inflate counts, we choose a looser setting and accept some mixed groups.",
-  `Even people disagree at the edges: only ${demo.discussion.together} of the ${panel} panel members put these two headlines in one group.`,
-  bal.groups[da] !== bal.groups[db]
-    ? "The balanced setting keeps these two apart, and our count calls that a miss, because the correct answer we use puts them in one event. So some of the misses we count are cases where people disagree too."
-    : "The balanced setting puts these two together, as the correct answer we use does.",
+  ...(disc ? [
+    `Even people disagree at the edges: only ${disc.together} of the ${disc.panel} panel members put these two ${recs(2)} in one group.`,
+    bal.groups[disc.pair[0]] !== bal.groups[disc.pair[1]]
+      ? "The balanced setting keeps these two apart, and our count calls that a miss, because the correct answer we use puts them in one event. So some of the misses we count are cases where people disagree too."
+      : "The balanced setting puts these two together, as the correct answer we use does.",
+  ] : []),
   "Your answer becomes a limit on wrong merges when we tune the two knobs.",
   "Next step: we tune on one of our own curated business groups and come back with the numbers.",
 ].join(" "));
@@ -531,5 +583,5 @@ async function finish(file) {
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   await pres.writeFile({ fileName: OUT });
   await finish(OUT);
-  console.log(`wrote ${path.relative(path.join(__dirname, ".."), OUT)}`);
+  console.log(`wrote ${path.relative(process.cwd(), OUT)}`);
 })().catch((e) => { console.error(e.message); process.exit(1); });

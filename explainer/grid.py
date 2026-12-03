@@ -72,6 +72,23 @@ def check_presets(runs_by_key, presets):
         raise BuildCheckError("loose has no wrong merges: the demo shows no trade-off")
 
 
+def check_compare(close, far, thresholds, *, close_linked):
+    """Build check 6 (spec 2026-12-03 §7): on the threshold slide the line sits
+    at Balanced. The anchor-close similarity must pass it, and the pair must be
+    an edge at Balanced (KNN_K can drop a pair that passes); the anchor-far
+    similarity must stay below every preset's line, so no setting links it."""
+    if not close > thresholds["balanced"]:
+        raise BuildCheckError(f"check 6: the close pair ({close:.3f}) does not pass the Balanced threshold "
+                              f"({thresholds['balanced']:.3f}); pick a closer roles.compare.close")
+    if not close_linked:
+        raise BuildCheckError("check 6: the close pair passes the Balanced threshold but is not an edge at "
+                              "Balanced (KNN_K dropped it); pick another roles.compare.close")
+    lowest = min(thresholds.values())
+    if not far < lowest:
+        raise BuildCheckError(f"check 6: the far pair ({far:.3f}) is not below every preset threshold "
+                              f"(lowest {lowest:.3f}); pick a farther roles.compare.far")
+
+
 def _group_events(groups, headline_events):
     by_group = {}
     for g, ev in zip(groups, headline_events):

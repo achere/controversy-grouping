@@ -1,6 +1,6 @@
 import unittest
 
-from grid import (BuildCheckError, check_presets, examples, find_trap, grid_values,
+from grid import (BuildCheckError, check_compare, check_presets, examples, find_trap, grid_values,
                   pick_presets, renumber)
 
 
@@ -79,6 +79,33 @@ class CheckPresetsTest(unittest.TestCase):
 EVENTS = ["violated", "apology", "livestream", "pay"]
 # headline index -> event
 HEADLINE_EVENTS = ["violated", "violated", "apology", "apology", "livestream", "pay", "pay"]
+
+
+class CheckCompareTest(unittest.TestCase):
+    # Build check 6: the threshold slide's line sits at Balanced; the close pair
+    # must pass it and the far pair must stay below every preset's line.
+    THR = {"strict": 0.85, "balanced": 0.69, "loose": 0.65}
+
+    def test_accepts_close_above_balanced_and_far_below_all(self):
+        check_compare(0.879, 0.580, self.THR, close_linked=True)
+
+    def test_rejects_close_pair_that_passes_the_line_but_is_not_linked(self):
+        # KNN_K can drop a pair that passes the threshold; slide 4 would still call it linked.
+        with self.assertRaisesRegex(BuildCheckError, "check 6.*not an edge"):
+            check_compare(0.879, 0.580, self.THR, close_linked=False)
+
+    def test_rejects_close_at_or_below_balanced(self):
+        with self.assertRaisesRegex(BuildCheckError, "check 6.*close"):
+            check_compare(0.69, 0.58, self.THR, close_linked=True)
+
+    def test_rejects_far_between_loose_and_balanced(self):
+        # The old far pair (pay vs regulation, 0.683 vs 0.65 loose) would cross the line at Loose.
+        with self.assertRaisesRegex(BuildCheckError, "check 6.*far"):
+            check_compare(0.879, 0.683, {"strict": 0.85, "balanced": 0.69, "loose": 0.65}, close_linked=True)
+
+    def test_far_is_judged_against_the_lowest_preset_line_whichever_it_is(self):
+        with self.assertRaisesRegex(BuildCheckError, "check 6.*far"):
+            check_compare(0.9, 0.62, {"strict": 0.85, "balanced": 0.69, "loose": 0.7, "x": 0.6}, close_linked=True)
 
 
 class TrapTest(unittest.TestCase):

@@ -1,12 +1,26 @@
 {
  "meta": {
   "dataset": "HLGD 0.1, timeline 8",
+  "source": {
+   "kind": "hlgd"
+  },
   "company": "FACEBOOK INC",
   "embed_model": "gemini-embedding-001",
+  "embed_dimensions": 1536,
   "embedded_at": "2026-12-02T10:16:01.142200+00:00",
   "knn_k": 25,
   "leiden_seed": 42,
   "steps": 12
+ },
+ "wording": {
+  "record": "headline",
+  "records": "headlines",
+  "records_described": "public news headlines",
+  "subject": "Facebook",
+  "grouped_by": "a panel of 5 people",
+  "credit": "Source: HLGD, UC Berkeley.",
+  "far_reason": "both name Zuckerberg",
+  "trap_reason": "same hearing"
  },
  "events": [
   {
@@ -51,7 +65,8 @@
    "event": "apology",
    "label": "To apologise to EU lawmakers",
    "headline": "Facebook's Zuckerberg to apologise to EU lawmakers over data leak",
-   "model_text": "Zuckerberg to apologise to EU lawmakers over data leak",
+   "model_text": "Zuckerberg to apologise to EU lawmakers over data leak\n\n",
+   "model_title": "Zuckerberg to apologise to EU lawmakers over data leak",
    "outlet": "reuters.com",
    "date": "2018-05-22",
    "x": 0.4574,
@@ -62,7 +77,8 @@
    "event": "apology",
    "label": "Apologises for 'harm'",
    "headline": "Zuckerberg apologises to European Parliament for 'harm'",
-   "model_text": "Zuckerberg apologises to European Parliament for 'harm'",
+   "model_text": "Zuckerberg apologises to European Parliament for 'harm'\n\n",
+   "model_title": "Zuckerberg apologises to European Parliament for 'harm'",
    "outlet": "bbc.co.uk",
    "date": "2018-05-22",
    "x": 0.4574,
@@ -73,7 +89,8 @@
    "event": "apology",
    "label": "'I'm sorry,' he tells EU",
    "headline": "I'm sorry,' Facebook's Zuckerberg tells EU Parliament",
-   "model_text": "I'm sorry,' Zuckerberg tells EU Parliament",
+   "model_text": "I'm sorry,' Zuckerberg tells EU Parliament\n\n",
+   "model_title": "I'm sorry,' Zuckerberg tells EU Parliament",
    "outlet": "france24.com",
    "date": "2018-05-22",
    "x": 0.4574,
@@ -84,7 +101,8 @@
    "event": "livestream",
    "label": "Agrees to live-stream hearing",
    "headline": "Facebook's Zuckerberg agrees to live-stream EU parliament hearing",
-   "model_text": "Zuckerberg agrees to live-stream EU parliament hearing",
+   "model_text": "Zuckerberg agrees to live-stream EU parliament hearing\n\n",
+   "model_title": "Zuckerberg agrees to live-stream EU parliament hearing",
    "outlet": "france24.com",
    "date": "2018-05-21",
    "x": 0.3874,
@@ -95,7 +113,8 @@
    "event": "livestream",
    "label": "Testimony to be webstreamed",
    "headline": "Mark Zuckerberg's Testimony to EU Parliament to Be Webstreamed",
-   "model_text": "Mark Zuckerberg's Testimony to EU Parliament to Be Webstreamed",
+   "model_text": "Mark Zuckerberg's Testimony to EU Parliament to Be Webstreamed\n\n",
+   "model_title": "Mark Zuckerberg's Testimony to EU Parliament to Be Webstreamed",
    "outlet": "bloomberg.com",
    "date": "2018-05-21",
    "x": 0.3874,
@@ -106,7 +125,8 @@
    "event": "violated",
    "label": "Violated privacy laws, say MPs",
    "headline": "Facebook violated data privacy laws say UK lawmakers in new report",
-   "model_text": "violated data privacy laws say UK lawmakers in new report",
+   "model_text": "violated data privacy laws say UK lawmakers in new report\n\n",
+   "model_title": "violated data privacy laws say UK lawmakers in new report",
    "outlet": "cnn.com",
    "date": "2019-02-17",
    "x": 0.9732,
@@ -117,7 +137,8 @@
    "event": "violated",
    "label": "'Knowingly' violated laws",
    "headline": "British MPs say Facebook 'knowingly' violated data privacy laws",
-   "model_text": "British MPs say 'knowingly' violated data privacy laws",
+   "model_text": "British MPs say 'knowingly' violated data privacy laws\n\n",
+   "model_title": "British MPs say 'knowingly' violated data privacy laws",
    "outlet": "aljazeera.com",
    "date": "2019-02-18",
    "x": 0.9732,
@@ -128,7 +149,8 @@
    "event": "violated",
    "label": "UK lawmakers slam Facebook",
    "headline": "UK lawmakers slam Facebook, recommend stiffer regulation",
-   "model_text": "UK lawmakers slam , recommend stiffer regulation",
+   "model_text": "UK lawmakers slam , recommend stiffer regulation\n\n",
+   "model_title": "UK lawmakers slam , recommend stiffer regulation",
    "outlet": "apnews.com",
    "date": "2019-02-18",
    "x": 0.9732,
@@ -139,7 +161,8 @@
    "event": "gangsters",
    "label": "Labelled 'digital gangsters'",
    "headline": "Facebook labelled 'digital gangsters' by fake news report",
-   "model_text": "labelled 'digital gangsters' by fake news report",
+   "model_text": "labelled 'digital gangsters' by fake news report\n\n",
+   "model_title": "labelled 'digital gangsters' by fake news report",
    "outlet": "theguardian.com",
    "date": "2019-02-18",
    "x": 0.8152,
@@ -150,7 +173,8 @@
    "event": "regulation",
    "label": "Calls for internet regulation",
    "headline": "Facebook's Mark Zuckerberg calls for regulation of the internet",
-   "model_text": "Mark Zuckerberg calls for regulation of the internet",
+   "model_text": "Mark Zuckerberg calls for regulation of the internet\n\n",
+   "model_title": "Mark Zuckerberg calls for regulation of the internet",
    "outlet": "cnn.com",
    "date": "2019-03-30",
    "x": 0.327,
@@ -161,7 +185,8 @@
    "event": "regulation",
    "label": "Asks governments to help",
    "headline": "Mark Zuckerberg asks governments to help control internet content",
-   "model_text": "Mark Zuckerberg asks governments to help control internet content",
+   "model_text": "Mark Zuckerberg asks governments to help control internet content\n\n",
+   "model_title": "Mark Zuckerberg asks governments to help control internet content",
    "outlet": "bbc.co.uk",
    "date": "2019-03-30",
    "x": 0.327,
@@ -172,7 +197,8 @@
    "event": "pay",
    "label": "2017 pay rose 54%",
    "headline": "Facebook CEO Zuckerberg's 2017 pay rose 54 percent to $8.9 million",
-   "model_text": "CEO Zuckerberg's 2017 pay rose 54 percent to $8.9 million",
+   "model_text": "CEO Zuckerberg's 2017 pay rose 54 percent to $8.9 million\n\n",
+   "model_title": "CEO Zuckerberg's 2017 pay rose 54 percent to $8.9 million",
    "outlet": "reuters.com",
    "date": "2018-04-13",
    "x": 0.0608,
@@ -183,7 +209,8 @@
    "event": "pay",
    "label": "Pay jumps to $8.7M",
    "headline": "Zuckerberg's compensation jumps to $8.7 million as security costs soar",
-   "model_text": "Zuckerberg's compensation jumps to $8.7 million as security costs soar",
+   "model_text": "Zuckerberg's compensation jumps to $8.7 million as security costs soar\n\n",
+   "model_title": "Zuckerberg's compensation jumps to $8.7 million as security costs soar",
    "outlet": "reuters.com",
    "date": "2018-04-13",
    "x": 0.0608,
@@ -194,7 +221,8 @@
    "event": "pay",
    "label": "CEO pay jumps to $8.9M",
    "headline": "Facebook CEO's compensation jumps to $8.9 million as security costs soar",
-   "model_text": "CEO's compensation jumps to $8.9 million as security costs soar",
+   "model_text": "CEO's compensation jumps to $8.9 million as security costs soar\n\n",
+   "model_title": "CEO's compensation jumps to $8.9 million as security costs soar",
    "outlet": "reuters.com",
    "date": "2018-04-13",
    "x": 0.0608,
@@ -205,7 +233,8 @@
    "event": "facial",
    "label": "Seeks face-recognition consent",
    "headline": "Facebook seeks facial recognition consent in EU and Canada",
-   "model_text": "seeks facial recognition consent in EU and Canada",
+   "model_text": "seeks facial recognition consent in EU and Canada\n\n",
+   "model_title": "seeks facial recognition consent in EU and Canada",
    "outlet": "bbc.co.uk",
    "date": "2018-04-18",
    "x": 0.5201,
@@ -30071,15 +30100,10 @@
    "r": 5
   }
  },
- "slide_pairs": {
-  "close": [
-   1,
-   2
-  ],
-  "far": [
-   11,
-   9
-  ]
+ "compare": {
+  "anchor": 1,
+  "close": 2,
+  "far": 11
  },
  "examples": {
   "over_merge": {
@@ -30094,6 +30118,11 @@
    "event": "pay"
   }
  },
+ "problem_event": "apology",
+ "trap": [
+  "apology",
+  "livestream"
+ ],
  "discussion": {
   "together": 1,
   "panel": 5,
@@ -30101,10 +30130,5 @@
    5,
    7
   ]
- },
- "problem_event": "apology",
- "trap": [
-  "apology",
-  "livestream"
- ]
+ }
 }
